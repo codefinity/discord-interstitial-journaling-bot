@@ -1,0 +1,133 @@
+# Architecture to be followed
+
+The bot follows the architecture of the knowledge bot: a hexagonal design with CQRS, with SQLAlchemy for the write side and plain SQL for the read side.
+
+## Hexagonal Architecture
+
+The core holds the business logic and defines ports (interfaces) for everything it needs from outside. Adapters connect the core to the outside world:
+
+```
+                                              ┌── Discord (channels, members, permissions)
+Discord ──> Driving adapter -> Core -> Driven adapters ─┤── System clock
+                                              ├── Write side: SQLAlchemy ─┐
+                                              └── Read side: plain SQL ───┴─ one SQLite database
+```
+
+The core never imports `discord`, `sqlalchemy`, `aiosqlite`, `sqlite3` or `dotenv`, and never reads the clock itself. `tests/test_architecture.py` checks this.
+
+## Driving Adapter: Discord (`adapters/driving/discord/`)
+
+The only driving adapter. It calls the core only through driving ports; it never imports use case classes, driven ports or driven adapters. Only `main.py` does.
+
+- Event handlers (`client.py`):
+  - The bot starts (`setup_hook`): register the buttons, sync the slash commands, start the nudger.
+  - The bot connects (`on_ready`): log which journal channels it can see, and make the card the newest message of each.
+  - A message is posted in a journal channel (`on_message`): move the card below it once the channel is quiet, and reply to its author with the privacy hint (at most once a day per member and channel).
+- UI (`ui/`):
+  - `journal.py`: the log forms (`LogModal`, `WrapModal`), the one-tap entries, the receipt with Undo and Share, the day view, and `/log`, `/break`, `/drift`, `/wrap`, `/today`.
+  - `review.py`: `/progress`, `/week` and the reflection form (`ReflectModal`).
+  - `settings.py`: `/settings`, its forms (`TimezoneModal`, `NudgeModal`), `/export` and erase.
+  - `nudges.py`: the `Nudger` task, which asks `ListDueNudges` every minute and posts each nudge, and the nudge's buttons.
+  - `home.py`: the channel card's content and `/journal`.
+  - `channel_card.py`: keeps the card the newest message of each journal channel (`ChannelCards`).
+  - `hints.py`: the privacy hint (`LogHints`).
+  - `messages.py`: replies, `guard()` (the check that keeps the bot in its channels) and `explain()`, the message for every refusal.
+  - `theme.py`: colours, emoji, encouragements, and how times, durations and dates read.
+
+Every button is a `DynamicItem` whose custom ID carries what it acts on (`journal:log:<kind>`, `journal:undo:<entry_id>`, `journal:share:<entry_id>`, `journal:day:<today|YYYYMMDD>:<new|edit>`, `journal:progress:<new|edit>`, `journal:week:<new|edit>`, `journal:reflect`, `journal:settings:<action>:<new|edit>`, `journal:nudge:<user_id>:<log|break|snooze>`), registered in `setup_hook`, so buttons keep working after a restart. `new` answers with a new private message; `edit` redraws the card that was clicked. The forms (modals) are kept in memory by discord.py, under a random custom ID, for an hour.
+
+Discord lets a bot show a message to one member alone (ephemeral) only in reply to that member's interaction, and has no event for a member opening a text channel. So each journal channel has a public card with the buttons, kept as its newest message, and every reply to a click is ephemeral. The card and the hint call no use case.
+
+## Core
+
+- `domain/`: the rules, as plain Python with no I/O.
+  - `entry.py`: entry kinds (note, break, drift, wrap, reflect), moods, `NewEntry`, `Entry`, and the text rules (`clean_text`, `clean_next_step`).
+  - `rewards.py`: XP and bonuses (`award_xp`), and levels (`level_for`).
+  - `streaks.py`: the forgiving streak (`streak_of`).
+  - `achievements.py`: the badges, which ones an entry unlocks (`newly_unlocked`), and the nearest ones (`next_goals`).
+  - `nudges.py`: nudge settings and when a nudge is due (`nudge_due`, with back-off).
+  - `timezones.py`: what members type as a timezone (`resolve_timezone`), and local time.
+  - `profile.py`: a member's settings. `errors.py`: the `DomainError` types.
+- `ports/`: the interfaces the core defines. Every method is async, because discord.py runs on asyncio and a blocking call would stall everything else.
+  - `driving/commands/`: `journaling.py` (LogEntry, DeleteEntry) and `settings.py` (SetTimezone, SetNudges, SnoozeNudges, RecordNudgeSent, EraseJournal).
+  - `driving/queries/`: `journaling.py` (GetEntryReceipt, GetEntry, GetLogPrompt, GetDay), `review.py` (GetProgress, GetWeek, ExportJournal) and `settings.py` (GetSettings, ListDueNudges), with their read models.
+  - `driven/`: write side `EntryRepository`, `ProfileRepository`, `AchievementRepository`; read side `JournalReader`; `ChatPlatform` (Discord's channels, and whether a member can see one); `Clock`.
+- `use_cases/`: one folder per use case, split like the driving ports. `access.py` holds the channel checks every command shares. `progress.py` holds helpers only queries use (a member's "today", their level and streak).
+
+## Commands and Queries (CQRS)
+
+| | Commands | Queries |
+|---|---|---|
+| Driving ports | `ports/driving/commands/` | `ports/driving/queries/` |
+| Driven ports | `EntryRepository`, `ProfileRepository`, `AchievementRepository` | `JournalReader` |
+| Adapter | `adapters/driven/sqlalchemy/`: SQLAlchemy ORM, async | `adapters/driven/sqlite/`: plain SQL with aiosqlite |
+| Works with | domain entities (`Entry`, `Profile`) | read models (frozen dataclasses defined with the query ports) |
+
+- **Commands** change the database through the write side and return at most an ID: `LogEntry` returns the new entry's ID, and the others nothing. The UI then asks a query for what it shows: after `LogEntry`, `GetEntryReceipt` draws the receipt.
+- **Queries** never change anything. They read through `JournalReader` (and ask Discord, for nudges), and return read models. The read side's connection is opened with `PRAGMA query_only`, so SQLite itself refuses a write from it.
+- Commands never use `JournalReader` or the queries' helpers, and queries never use the write side's ports. `tests/test_architecture.py` checks both.
+- Both sides use **one database**, with no events and no bus: the read side's SQL reads the tables the write side keeps, and the `DiscordUseCases` container plays the part of a bus.
+- **The write side owns the schema.** The tables are the SQLAlchemy models in `adapters/driven/sqlalchemy/models.py`; `Database.open` creates any that are missing at start-up. The read side's SQL in `adapters/driven/sqlite/journal_reader.py` must follow them; `tests/test_sqlite_journal_reader.py` runs it against tables the write side created.
+
+## Rules that live in the core
+
+- The bot works only in the channels of `JOURNAL_CHANNEL_IDS`, and a member logs only where they can see the channel. Every command that names a channel checks both with Discord (`access.py`). A button alone proves nothing.
+- An entry needs text if it is a note, a wrap-up or a reflection; the text and next step have length limits.
+- An entry is stamped with the time from the `Clock`, and with the member's calendar day and UTC offset at that moment, so changing their timezone later doesn't move it.
+- XP, bonuses and badges are decided when the entry is logged (`LogEntry`), and stored with it. A badge is unlocked once (the primary key of `achievements`), and kept if its entry is undone.
+- Members delete only their own entries; someone else's entry is "not found".
+- A nudge is due only within the member's hours, an interval (stretched by back-off) after their last entry or nudge, outside a snooze, in a journal channel they can still see.
+
+## Driven Adapters
+
+- Discord adapter (`adapters/driven/discord/`): implements `ChatPlatform` with discord.py (a member's view of a channel, from the member cache or `fetch_member`). It is kept apart from the event handlers in `adapters/driving/discord/`, even though both use discord.py.
+- SQLAlchemy adapter (`adapters/driven/sqlalchemy/`): the write side. `database.py` opens the async engine (SQLite through aiosqlite, with foreign keys and write-ahead logging on), `models.py` is the schema, and one module per write port.
+- SQLite adapter (`adapters/driven/sqlite/`): the read side, plain SQL with aiosqlite.
+- System adapter (`adapters/driven/system/`): the `Clock`, in UTC.
+
+To move to Postgres: point the SQLAlchemy engine at Postgres, and add a read-side adapter with the same SQL. The core does not change.
+
+## Composition Root
+
+`main.py` reads `.env` (or `.env.<profile>`), opens the database (write side first, because it creates the tables), builds the adapters, passes them to the use cases (`build_use_cases`), and runs the Discord client. It is the only file that knows which adapters are in use. `scripts/seed_demo.py` is a second, small composition root for the dev profile.
+
+## Data Ownership
+
+Discord owns servers, channels, members, roles and permissions; the bot asks Discord each time instead of keeping a copy. The database stores only what Discord does not know:
+
+- each member's profile: their timezone and nudge settings;
+- their entries: kind, text, next step, feeling, when (UTC, with their day and offset), where (channel and server), XP and bonuses;
+- the badges they unlocked, when, and with which entry.
+
+Members can delete any entry, and erase everything about them.
+
+## Folder Layout
+
+```
+bot/
+  core/
+    domain/            # entry.py, rewards.py, streaks.py, achievements.py, nudges.py, timezones.py, profile.py, errors.py
+    ports/
+      driving/
+        commands/      # journaling.py, settings.py
+        queries/       # journaling.py, review.py, settings.py (with the read models)
+      driven/          # write side, read side, ChatPlatform, Clock
+    use_cases/         # access.py (shared checks), progress.py (queries' helpers)
+      commands/        # one folder per command
+      queries/         # one folder per query
+  adapters/
+    driving/
+      discord/         # client.py, use_cases.py (DiscordUseCases)
+        ui/            # journal.py, review.py, settings.py, nudges.py, home.py, channel_card.py, hints.py, messages.py, theme.py
+    driven/
+      discord/         # ChatPlatform implementation
+      sqlalchemy/      # write side: database.py, models.py (schema), repositories
+      sqlite/          # read side: journal_reader.py (plain SQL)
+      system/          # clock.py
+main.py                # composition root
+scripts/seed_demo.py   # a demo week for the dev profile
+```
+
+## Database
+
+SQLite. Postgres later, as above.

@@ -1,0 +1,67 @@
+# Interstitial journaling: what the bot is built on
+
+This is a summary of the research behind the bot's design. Each design choice in [Features](Features.md) points back to a finding here.
+
+## The method
+
+Tony Stubblebine described interstitial journaling in 2017, and Anne-Laure Le Cunff (Ness Labs) made it widely known. You write a few lines **every time you switch from one task to another**: in the gaps (the *interstices*) between tasks. Each entry has three parts:
+
+1. **A timestamp.** Every entry starts with the time.
+2. **What you just did**, and how it went. This closes the loop on the last task.
+3. **What you'll do next**, ideally as the literal first action ("open the doc"), not the whole task.
+
+Stubblebine's own words for it: "Every time I take a break, I write a few lines about what I just did, and then I write a few lines about what I plan to do next." He uses it in place of a working to-do list, writes a day-opening note and a day-closing note, and notes procrastination honestly (his example: "fell into a Twitter blackhole").
+
+## Why it works
+
+- **It clears attention residue.** After a switch, part of the mind stays on the last task. Writing down where you left it lets it go. (Ness Labs; Stubblebine)
+- **It makes time visible.** The timestamps show where the day went, and how long a "quick" task took. Ness Labs calls it "productivity, journaling and time tracking" in one.
+- **It turns a transition into a decision.** Writing the next step is a moment to choose, instead of drifting into whatever is nearest. It also catches procrastination: you notice "I've been on social media for 40 minutes" when you write.
+- **It records feelings.** Le Cunff adds a line on how you feel, so that patterns show up over a week: which tasks drain you, when you work best.
+- **It needs no system.** Any notes app, or paper, will do. The habit matters more than the tool.
+
+## Why it suits ADHD
+
+The ADHD sources (an ADHD coach's video, and posts by ADHD writers and apps) agree on the same points:
+
+- **Time blindness.** ADHD makes time hard to feel passing. A timestamp at every switch, and the gap between two of them, shows it from the outside.
+- **Task initiation.** Starting is the hard part. A next step "so small it's almost silly" (open the file, write one sentence) lowers the bar to start.
+- **Working memory.** "Where was I?" is answered by the last entry, so it needn't be held in mind.
+- **Drift is normal, and noticing it is the skill.** Writing "I drifted" is a success, not a failure. The sources stress self-compassion: no backfilling, no guilt, just restart with one line.
+- **Capture must be near zero friction**, or it won't happen: a few words, in seconds, wherever you already are. Some people use voice notes or a watch.
+- **External cues help.** A gentle reminder (a timer, a sticky note, a chime) prompts the habit until it sticks, as long as it doesn't nag.
+- **Keep entries short**: two to four sentences, or just a line.
+- **Review lightly.** Scroll back every week or two, looking for patterns, not grading yourself. Le Cunff's Plus, Minus, Next (what went well, what didn't, what to try) is a two-minute review.
+
+## What this means for the bot
+
+| Finding | In the bot |
+|---|---|
+| Write at every switch, in seconds | **Log a moment** opens a three-box form; only the first box is needed. `/log did:...` logs in one line. **Break** and **I drifted** are one tap. |
+| A timestamp on every entry | Every entry is timed. The receipt says how long since the last entry, or how long the break lasted. **My day** shows the gaps. |
+| What you just did, then the next step | The form asks both. The next time, the form shows the step you planned: "You planned: open the doc". |
+| Literal, tiny next step | The box says "So small it's almost silly", and the step earns bonus XP. |
+| How you feel | A one-tap mood menu, with bonus XP, summed up in the week. |
+| Drift is normal; noticing is the skill | **I drifted** earns more XP than a break, has its own badge, and is followed by **I'm back on track**. |
+| Self-compassion, restart with one line | Streaks survive a missed day. Coming back after days away earns a bonus and a badge, and the receipt says "No catching up needed". |
+| Bookend the day | The first entry of the day is welcomed; **Wrap up my day** asks how it went and tomorrow's first step. |
+| Light weekly review | `/week` shows the patterns, and **Reflect** asks Plus, Minus, Next. |
+| External cues, without nagging | Optional nudges, only in the hours a member chooses; they back off when ignored, and can be snoozed. |
+| Use it where you already are | It lives in the Discord channels the community already uses. |
+
+## Sources
+
+Read for this design:
+
+- Ness Labs, *Interstitial journaling: combining notes, to-do and time tracking*: <https://nesslabs.com/interstitial-journaling>
+- Tony Stubblebine, *Replace Your To-Do List With Interstitial Journaling To Increase Productivity* (Better Humans), read through a mirror: <https://readmedium.com/replace-your-to-do-list-with-interstitial-journaling-to-increase-productivity-4e43109d15ef>
+- Mick Mel's newsletter, on how interstitial journaling works: <https://mickmel.substack.com/p/how-does-interstitial-journaling-work>
+- Actionable Notes, on journaling between tasks in a minute: <https://actionablenotes.substack.com/p/how-to-interstitial-journal-in-one>
+- MyLifeNote's guide to interstitial journaling: <https://blog.mylifenote.ai/interstitial-journaling/>
+- NoteTime, on interstitial journaling with ADHD: <https://www.notetimeapp.com/blog/interstitial-journaling-adhd>
+- Navigate ADHD, on interstitial journaling: <https://navigateadhd.blogspot.com/2026/06/interstitial-journaling.html>
+
+Videos. These couldn't be watched directly, so they were studied through their pages, descriptions and summaries:
+
+- *The BEST Productivity Method Ever for ADHD* (an ADHD coach's walkthrough): <https://www.youtube.com/watch?v=UFidZJhxz84>, with its summary at <https://youtubesummary.com/summary/UFidZJhxz84>
+- A creator's walkthrough of her own setup (a desk page and dictation on a watch), described in the NoteTime post above: <https://www.youtube.com/watch?v=FUr4hQ8ibxk>

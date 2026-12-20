@@ -1,0 +1,76 @@
+# Interstitial journaling bot for Discord
+
+This Discord bot helps members keep an **interstitial journal**: a few lines every time they switch tasks, saying what they just did, how they feel, and the tiny first step of what's next. Each entry is timestamped, so the day stops being a blur: members see where their time went, close the loop on each task, and start the next one without the usual friction. It is designed for ADHD brains, and works for anyone.
+
+## How it works
+
+1. A member opens a journal channel. The bot's card, **Between tasks? Take 30 seconds.**, is always the newest message, with three buttons: **Log a moment**, **Break** and **I drifted**.
+2. **Log a moment** opens a small form: *What did you just do?*, *What's your next tiny step?* and *How do you feel?* (one tap). Only the first is needed. The form remembers where they left off: "You planned: open the slides", "Your break lasted 18 min".
+3. **Break** and **I drifted** take one tap. Noticing a drift is the skill, so it's celebrated, not punished.
+4. Every entry answers with a **receipt**, only for the member: how long since their last entry (time made visible), the XP it earned, their level and streak, and any badge unlocked, with buttons to **Undo** it, **Share** it with the channel, or see **My day**.
+5. **My day** (`/today`) shows the day as a timeline, with the gaps between entries. **Wrap up my day** (`/wrap`) closes it with tomorrow's first step. **`/week`** shows the patterns of the last 7 days, and a 2-minute reflection: what went well, what didn't, what to try next.
+
+The journal is **private**: every reply is visible only to its author, unless they tap **Share** on an entry.
+
+## Made to be pleasant, and to come back to
+
+- **Immediate rewards**: XP for every entry, with bonuses for a next step, a feeling, the first entry of the day and coming back; 15 levels; 19 badges, mostly a surprise; "Almost there" goals.
+- **A forgiving streak**: one missed day never breaks it. Coming back after days away earns a bonus and a badge: "one line is all it takes. No catching up needed."
+- **Gentle nudges**, if a member wants them: a tap in the channel every so often, only in the hours they choose. Ignored nudges back off, and they can snooze.
+- **No guilt**: empty days are "completely okay", patterns are observations, never grades, and there are no leaderboards.
+
+[Features](docs/Features.md) describes every feature, the ADHD-friendly design, the choices made without asking (please confirm them), and the open questions. [Research](docs/Research.md) summarises the research behind it.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `/log` | Log a moment (the form), or `/log did:... next:...` to log at once |
+| `/break`, `/drift` | One-tap break or drift, with an optional note |
+| `/wrap` | Wrap up the day, with tomorrow's first step |
+| `/today` | Your day as a timeline |
+| `/week` | Your last 7 days, and a 2-minute reflection |
+| `/progress` | Level, streak and badges |
+| `/settings` | Timezone, gentle nudges, export, erase |
+| `/export` | Download your whole journal as Markdown |
+| `/journal` | How it works, and every button in one place |
+
+The bot works only in the journal channels listed in `.env`. Anywhere else, it answers privately with the list of journal channels.
+
+## Limitations
+
+- Discord tells bots nothing when a member opens a channel, and lets a bot show something to one member alone only after that member clicks a button or types a command. So the card in each journal channel is the same public message for everyone; everything after the first click is private.
+- When someone posts in a journal channel, the card moves below the new messages once nobody has posted for 10 seconds.
+- Nudges are posted in the journal channel, mentioning the member (not by direct message), because the bot works only in the journal channels. They say nothing about the member's journal, and delete themselves after 20 minutes.
+- Days follow UTC until a member sets their timezone in `/settings`.
+- A form must be sent within an hour of opening it, and before the bot restarts.
+
+## What the bot stores
+
+A small SQLite database with three tables: each member's settings (timezone and nudges), their entries (kind, text, next step, feeling, time, channel, XP), and the badges they unlocked. It stores Discord user, server and channel IDs, never names or messages. Members can undo any entry, download their journal, and erase everything about them.
+
+## Getting started
+
+1. [Configure](docs/Configure.md): create the bot in Discord, invite it to your server, choose the journal channels and fill in the `.env` file.
+2. [Install](docs/Install.md): install the bot on your own computer and run it there.
+3. [Deploy](docs/Deploy.md): run the bot as a service on an Ubuntu 20.04.6 LTS server.
+
+## Development
+
+The project uses [uv](https://docs.astral.sh/uv/) and Python 3.14.
+
+```sh
+uv sync                          # install Python 3.14 if needed, and the dependencies
+uv run pytest                    # run the tests (they don't connect to Discord)
+uv run main.py                   # run the bot (needs a .env file)
+uv run main.py --profile dev     # run with .env.dev and its own database, journal-dev.db
+```
+
+[Develop](docs/Develop.md) sets up the dev profile, with its own settings and database, and a demo week of entries to try `/week` and `/progress` with.
+
+These documents describe the design:
+
+- [Features](docs/Features.md): what the bot does, the choices made, and the questions still open.
+- [Research](docs/Research.md): interstitial journaling, why it suits ADHD, and the sources.
+- [Architecture](docs/Architecture.md): the hexagonal design with CQRS that the code follows.
+- [Technology](docs/Technology.md): the libraries and tools used.

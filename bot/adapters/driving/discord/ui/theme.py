@@ -1,0 +1,162 @@
+"""The bot's look and voice: colours, emoji, and the small formatting helpers every card shares.
+
+The voice is warm, short and never shaming. ADHD brains get enough of
+"you should have"; here a drift is a catch, a gap is a rest, and coming back
+is celebrated. Messages that repeat come from pools of variations, so the
+reward stays a little surprising (variable rewards keep a habit interesting).
+"""
+
+import random
+from datetime import date, datetime, timedelta
+
+import discord
+
+from bot.core.domain.entry import EntryKind, Mood
+
+BRAND = discord.Colour(0x7C5CFF)
+GOLD = discord.Colour(0xF5C542)
+DANGER = discord.Colour(0xE5484D)
+
+KIND_COLOUR = {
+    EntryKind.NOTE: BRAND,
+    EntryKind.BREAK: discord.Colour(0x2EC4B6),
+    EntryKind.DRIFT: discord.Colour(0xFFB020),
+    EntryKind.WRAP: discord.Colour(0x3D5AFE),
+    EntryKind.REFLECT: discord.Colour(0xFF6B9D),
+}
+KIND_EMOJI = {
+    EntryKind.NOTE: "\N{MEMO}",
+    EntryKind.BREAK: "\N{HOT BEVERAGE}",
+    EntryKind.DRIFT: "\N{CYCLONE}",
+    EntryKind.WRAP: "\N{CRESCENT MOON}",
+    EntryKind.REFLECT: "\N{MIRROR}",
+}
+KIND_LABEL = {  # what a timeline line says when the entry has no text
+    EntryKind.NOTE: "Moment",
+    EntryKind.BREAK: "Break",
+    EntryKind.DRIFT: "Drifted, and noticed",
+    EntryKind.WRAP: "Wrapped up the day",
+    EntryKind.REFLECT: "Weekly reflection",
+}
+MOOD_EMOJI = {
+    Mood.DRAINED: "\N{WEARY FACE}",
+    Mood.LOW: "\N{CONFUSED FACE}",
+    Mood.OKAY: "\N{NEUTRAL FACE}",
+    Mood.GOOD: "\N{SLIGHTLY SMILING FACE}",
+    Mood.GREAT: "\N{GRINNING FACE WITH STAR EYES}",
+}
+MOOD_LABEL = {
+    Mood.DRAINED: "drained",
+    Mood.LOW: "low",
+    Mood.OKAY: "okay",
+    Mood.GOOD: "good",
+    Mood.GREAT: "great",
+}
+
+NEXT_EMOJI = "\N{DIRECT HIT}"
+TIME_EMOJI = "\N{STOPWATCH}"
+STREAK_EMOJI = "\N{FIRE}"
+XP_EMOJI = "\N{SPARKLES}"
+PRIVATE_NOTE = "\N{LOCK} Only you can see your journal."
+
+ENCOURAGEMENTS = {
+    EntryKind.NOTE: (
+        "Tiny notes, big clarity. \N{SPARKLES}",
+        "Loop closed. Your brain can let that one go. \N{BRAIN}",
+        "You just turned a blur into a timeline. \N{STOPWATCH}",
+        "That's the whole method, and you're doing it. \N{PURPLE HEART}",
+        "Future you will love this breadcrumb. \N{BREAD}",
+        "Clear head, next step, go. \N{ROCKET}",
+        "Momentum beats motivation. Keep rolling. \N{ROLLER SKATE}",
+        "Small steps add up. \N{BRICK}",
+    ),
+    EntryKind.BREAK: (
+        "Rest is part of the work. \N{HERB}",
+        "Go stretch, sip, breathe. I'll keep time. \N{HOURGLASS WITH FLOWING SAND}",
+        "Breaks recharge focus. Enjoy it! \N{BATTERY}",
+        "Step away, guilt-free. \N{CLOUD}",
+    ),
+    EntryKind.DRIFT: (
+        "Noticing is the skill, and you just did it. \N{FISHING POLE AND FISH}",
+        "Zero shame here. Catching it is the win. \N{FLEXED BICEPS}",
+        "Drift caught! One more rep for your focus muscle. \N{WEIGHT LIFTER}",
+        "Every catch makes the next one easier. \N{BRAIN}",
+    ),
+    EntryKind.WRAP: (
+        "Day closed. Tomorrow's first step is waiting for you. \N{CRESCENT MOON}",
+        "You showed up today. That counts. \N{PURPLE HEART}",
+        "Loops closed, brain unloaded. Rest well. \N{SLEEPING FACE}",
+    ),
+    EntryKind.REFLECT: (
+        "Looking back is how you move forward. \N{MIRROR}",
+        "Patterns spotted = superpowers unlocked. \N{SUPERHERO}",
+        "A week of breadcrumbs, a minute of wisdom. \N{CHART WITH UPWARDS TREND}",
+    ),
+}
+
+_rng = random.Random()
+
+
+def pick(options: tuple[str, ...]) -> str:
+    """One of the variations, at random."""
+    return _rng.choice(options)
+
+
+def ts(moment: datetime, style: str = "t") -> str:
+    """A Discord timestamp: each viewer sees it in their own clock (t: 9:41 AM, R: 5 minutes ago, F: full)."""
+    return f"<t:{int(moment.timestamp())}:{style}>"
+
+
+def duration(span: timedelta) -> str:
+    """A length of time as people say it: "under a minute", "42 min", "1h 05m", "3 days"."""
+    minutes = round(span.total_seconds() / 60)
+    if minutes < 1:
+        return "under a minute"
+    if minutes < 60:
+        return f"{minutes} min"
+    hours, minutes = divmod(minutes, 60)
+    if hours >= 48:
+        return f"{hours // 24} days"
+    return f"{hours}h" if minutes == 0 else f"{hours}h {minutes:02d}m"
+
+
+def bar(fraction: float, width: int = 10) -> str:
+    """A progress bar such as ▰▰▰▱▱▱▱▱▱▱."""
+    filled = max(0, min(width, round(fraction * width)))
+    return "\N{BLACK PARALLELOGRAM}" * filled + "\N{WHITE PARALLELOGRAM}" * (width - filled)
+
+
+def hour_label(hour: int) -> str:
+    """0 -> "12 AM", 9 -> "9 AM", 13 -> "1 PM"."""
+    suffix = "AM" if hour < 12 else "PM"
+    return f"{hour % 12 or 12} {suffix}"
+
+
+def clock_label(moment: datetime) -> str:
+    """A wall-clock time such as "9:05 PM", for a time already in the member's timezone."""
+    return f"{moment.hour % 12 or 12}:{moment.minute:02d} {'AM' if moment.hour < 12 else 'PM'}"
+
+
+def day_label(day: date, today: date) -> str:
+    """ "Today", "Yesterday", or a date such as "Friday, December 18"."""
+    if day == today:
+        return "Today"
+    if day == today - timedelta(days=1):
+        return "Yesterday"
+    return long_date(day)
+
+
+def long_date(day: date) -> str:
+    return f"{day:%A}, {day:%B} {day.day}"
+
+
+def snippet(text: str, limit: int) -> str:
+    """The text on one line, cut to the limit with an ellipsis."""
+    line = " ".join(text.split())
+    return line if len(line) <= limit else line[: limit - 1].rstrip() + "\N{HORIZONTAL ELLIPSIS}"
+
+
+def quote(text: str, limit: int = 700) -> str:
+    """The text as a Discord block quote, cut to the limit."""
+    cut = text if len(text) <= limit else text[: limit - 1].rstrip() + "\N{HORIZONTAL ELLIPSIS}"
+    return "\n".join(f"> {line}" if line else ">" for line in cut.splitlines())
