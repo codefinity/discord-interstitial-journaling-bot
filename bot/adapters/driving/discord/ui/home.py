@@ -1,7 +1,7 @@
-"""The journal's front door: the card in each journal channel, /start, and /journal.
+"""The journal's front door: the card in each journal channel, /show, and /journal.
 
 The card is the first screen: the method in a few lines and the buttons that
-do it. /start opens a session with it, privately, saying where the member is:
+do it. /show shows it, privately, saying where the member is:
 the task they're on (on a break, or back from a drift, if that's the latest), with its
 moments, breaks and drifts, and its pomodoro timer if one runs; or no task yet. /journal explains the method at length.
 ADHD-friendly means few choices up front: the first row is the task (Start a
@@ -53,7 +53,7 @@ def card_view() -> discord.ui.View:
 
 
 def session_lines(prompt: LogPrompt) -> str:
-    """Where the member is, at the top of /start.
+    """Where the member is, at the top of /show.
 
     The task they're on and for how long; whether they're on a break or
     drifted, if that's the latest they logged in it; and its moments, breaks
@@ -87,15 +87,15 @@ def session_lines(prompt: LogPrompt) -> str:
 
 
 def session_embed(prompt: LogPrompt) -> discord.Embed:
-    """/start: the first screen, for the member alone, opening with where they are."""
+    """/show: the first screen, for the member alone, opening with where they are."""
     embed = card_embed()
     embed.description = f"{session_lines(prompt)}\n\n{CARD_DESCRIPTION}"
     return embed
 
 
-@app_commands.command(name="start", description="Start your session: the journal's first screen, with your task.")
+@app_commands.command(name="show", description="Show your journal: the first screen, with your task and every button.")
 @app_commands.guild_only()
-async def start_command(interaction: discord.Interaction) -> None:
+async def show_command(interaction: discord.Interaction) -> None:
     if await guard(interaction) is None:
         return
     prompt = await client_of(interaction).use_cases.get_log_prompt.execute(GetLogPromptRequest(interaction.user.id))
@@ -123,7 +123,7 @@ def home_embed(interaction: discord.Interaction) -> discord.Embed:
     embed.add_field(
         name="\N{HIGH VOLTAGE SIGN} Quick",
         value=(
-            f"{ref('start')}: start your session: the first screen, with every button\n"
+            f"{ref('show')}: show your journal: the first screen, with your task and every button\n"
             f"{ref('end')}: end your task, and say what's next\n"
             f"{ref('log')}: log a moment (add text to skip the form)\n"
             f"{ref('break')}: one tap, I'll time it\n"

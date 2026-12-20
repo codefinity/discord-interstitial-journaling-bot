@@ -7,7 +7,7 @@ This Discord bot helps members keep an **interstitial journal**: a few lines eve
 1. A member opens a journal channel. The bot's card, **What are you working on?**, is always the newest message. Its buttons, row by row: **Start a task** and **End task**; **Log a moment**, **Break** and **I drifted**; **My day**, **Progress** and **Settings**.
 2. **Start a task** asks what the task is (typed, or picked from their last 20 tasks) and its tiny first step. Every log after that is recorded under the task, until the member ends it. Starting a task during another switches to it: the form says it ends the running one. With no task running, **Log a moment** asks for the task first.
 3. **Log a moment** opens a small form: *What did you just do?*, *What's your next tiny step?* and *How do you feel?* (one tap on five buttons). Only the first is needed. The form remembers where they left off: "You planned: open the slides", "Your break lasted 18 min".
-4. **Break** takes one tap. **I drifted** opens a short form, *I'm back on track*: what pulled them away and their tiny step back, both optional. Noticing a drift is the skill, so it's celebrated, not punished.
+4. **Break** takes one tap. **I drifted** opens a short form, *I'm back on track*: what pulled them away (picked from common distractions such as phone, social media or a stray thought, or in their own words) and their tiny step back, all optional. Noticing a drift is the skill, so it's celebrated, not punished.
 5. **End task** asks what got done and what's next, then: **Start another task?** **Start another task** offers what's next as the task's name; **Not now** is fine too.
 6. Every entry answers with a **receipt**, only for the member: its task, how long since their last entry (time made visible), the XP it earned, their level and streak, and any badge unlocked, with buttons to **Undo** it, **Share** it with the channel, or see **My day**.
 7. **A pomodoro timer**, if a member turns it on in Settings: the start form offers to focus with it, and `/focus` starts one in the running task. Its private card shows the time filling a bar, which focus of four it is, and tomatoes for the focuses done. When a focus ends, the bot rings the member in the channel and the break starts on its own; the next focus waits for them. The first moment logged after a focus asks what it got done, for a bonus.
@@ -29,9 +29,9 @@ The journal is **private**: every reply is visible only to its author, unless th
 
 | Command | What it does |
 |---|---|
-| `/start` | Start your session: the journal's first screen, with your running task (on a break or drifted, and its breaks and drifts so far) and every button |
-| `/end` | End your task (the form), or `/end done:... next:...` to end at once |
-| `/log` | Log a moment in your task (the form), or `/log did:... next:...` to log at once |
+| `/show` | Show your journal: the first screen, with your running task (on a break or drifted, and its breaks and drifts so far) and every button |
+| `/end` | End your task (the form), or `/end done:... next_step:...` to end at once |
+| `/log` | Log a moment in your task (the form), or `/log did:... next_step:...` to log at once |
 | `/break`, `/drift` | A one-tap break, or the drift form; with a note, either logs at once |
 | `/focus` | Your pomodoro timer: start a focus in your task (or name a task first), or see the one running |
 | `/wrap` | Wrap up the day, with tomorrow's first step |

@@ -36,7 +36,7 @@ from bot.core.ports.driving.queries.settings import GetSettingsUseCase, ListDueN
 class DiscordUseCases:
     # --- Commands ---
     log_entry: LogEntryUseCase  # the log forms, Break, I drifted, /log, /break, /drift, /wrap, reflections
-    start_task: StartTaskUseCase  # the start form, /start
+    start_task: StartTaskUseCase  # the start form
     end_task: EndTaskUseCase  # the end form, /end
     delete_entry: DeleteEntryUseCase  # the receipt's Undo
     set_timezone: SetTimezoneUseCase  # the timezone form

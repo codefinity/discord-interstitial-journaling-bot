@@ -29,7 +29,7 @@ The only driving adapter. It calls the core only through driving ports; it never
   - `settings.py`: `/settings`, its forms (`TimezoneModal`, `NudgeModal`, `PomodoroModal`), `/export` and erase.
   - `nudges.py`: the `Nudger` task, which asks `ListDueNudges` every minute and posts each nudge, and the nudge's buttons.
   - `pomodoro.py`: the visual timer card and its buttons (`TimerButton`), `/focus`, `TimerCards` (the cards members look at, redrawn while Discord lets the bot edit them), and the `Ticker` task, which every 30 seconds asks `ListDueTimers`, closes each timer with `FinishTimer`, and rings its member in the channel (`RingButton`).
-  - `home.py`: the channel card's content (the first screen), `/start` (that screen, privately, with the member's running task: on a break or drifted, and its moments, breaks and drifts) and `/journal`.
+  - `home.py`: the channel card's content (the first screen), `/show` (that screen, privately, with the member's running task: on a break or drifted, and its moments, breaks and drifts) and `/journal`.
   - `channel_card.py`: keeps the card the newest message of each journal channel (`ChannelCards`).
   - `hints.py`: the privacy hint (`LogHints`).
   - `messages.py`: replies, `guard()` (the check that keeps the bot in its channels) and `explain()`, the message for every refusal.

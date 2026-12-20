@@ -7,7 +7,7 @@ from datetime import timedelta
 import pytest
 
 from bot.adapters.driving.discord.ui import theme
-from bot.adapters.driving.discord.ui.home import CARD_TITLE, card_view, start_command
+from bot.adapters.driving.discord.ui.home import CARD_TITLE, card_view, show_command
 from bot.adapters.driving.discord.ui.journal import (
     FREE_BREAK,
     NO_TASK_TO_END,
@@ -25,7 +25,7 @@ from bot.adapters.driving.discord.ui.journal import (
     log_command,
 )
 from bot.adapters.driving.discord.ui.nudges import NudgeButton
-from bot.core.domain.entry import EntryKind, Mood
+from bot.core.domain.entry import TEXT_MAX_LENGTH, EntryKind, Mood
 from bot.core.ports.driving.queries.journaling import LogPrompt
 from tests.discord_fakes import (
     FakeMessage,
@@ -152,8 +152,9 @@ def test_a_break_between_tasks_is_the_members_own(client, store):
     assert store.entries == {}
 
 
-def test_the_start_command_opens_the_session_with_the_first_screen(client, store):
-    interaction = interact(client, start_command.callback)
+def test_the_show_command_shows_the_first_screen(client, store):
+    assert show_command.name == "show"
+    interaction = interact(client, show_command.callback)
     assert interaction.response.modal is None
     [(_, sent)] = interaction.response.sent
     assert sent["ephemeral"] is True
@@ -170,7 +171,7 @@ def test_the_start_command_opens_the_session_with_the_first_screen(client, store
 def test_the_first_screen_says_which_task_is_running(client, store, clock):
     put_task(store, title="Write the report", at=START)
     clock.advance(minutes=25)
-    interaction = interact(client, start_command.callback)
+    interaction = interact(client, show_command.callback)
     [(_, sent)] = interaction.response.sent
     lines = sent["embed"].description.splitlines()
     assert lines[:3] == [
@@ -182,7 +183,7 @@ def test_the_first_screen_says_which_task_is_running(client, store, clock):
 
 
 def first_screen_lines(client):
-    [(_, sent)] = interact(client, start_command.callback).response.sent
+    [(_, sent)] = interact(client, show_command.callback).response.sent
     return sent["embed"].description.splitlines()
 
 
@@ -286,13 +287,17 @@ def test_i_drifted_opens_the_back_on_track_form_and_sending_it_logs_the_drift(cl
     assert form.title == f"{theme.NEXT_EMOJI} I'm back on track"
     assert [label.text for label in form.children] == [
         "What pulled you away?",
+        "In your own words",
         "Your tiny step back",
         "How do you feel?",
     ]
+    assert [option.label for option in form.pulled_input.options] == [label for _, label in theme.DISTRACTIONS]
+    assert form.pulled_input.max_values == 3
     assert form.next_input.placeholder == "You planned: open the doc"  # the task's first step
     assert store.entries.keys() == {1}  # nothing logged until they send it
 
     def fill(modal):
+        picked(modal.pulled_input)
         typed(modal.text_input, "My phone")
         typed(modal.next_input, "Reopen the doc")
         picked(modal.mood_input, str(int(Mood.OKAY)))
@@ -315,6 +320,7 @@ def test_the_drift_form_can_be_sent_as_it_is(client, store):
     form = click(client, lambda: LogButton(EntryKind.DRIFT)).response.modal
 
     def fill(modal):
+        picked(modal.pulled_input)
         typed(modal.text_input, "")
         typed(modal.next_input, "")
         picked(modal.mood_input)
@@ -322,6 +328,47 @@ def test_the_drift_form_can_be_sent_as_it_is(client, store):
     submit(client, lambda: form, fill)
     drift = store.entries[max(store.entries)]
     assert (drift.kind, drift.text, drift.next_step, drift.mood) == (EntryKind.DRIFT, None, None, None)
+
+
+@pytest.mark.parametrize(
+    ("picks", "words", "saved"),
+    [
+        (["Phone"], "", "Phone"),
+        (["Phone", "Social media", "A rabbit hole online"], "", "Phone, social media, a rabbit hole online"),
+        (["Stuck or overwhelmed"], "  The intro felt too big  ", "Stuck or overwhelmed: The intro felt too big"),
+        ([], "My cat", "My cat"),
+    ],
+)
+def test_the_drift_form_saves_the_distractions_picked_then_the_members_words(client, store, picks, words, saved):
+    start_the_task(client)
+    form = click(client, lambda: LogButton(EntryKind.DRIFT)).response.modal
+
+    def fill(modal):
+        picked(modal.pulled_input, *picks)
+        typed(modal.text_input, words)
+        typed(modal.next_input, "")
+        picked(modal.mood_input)
+
+    back = submit(client, lambda: form, fill)
+    assert receipt_title(back) == f"\N{CYCLONE} Drift caught: back on track! {theme.NEXT_EMOJI}"
+    assert store.entries[max(store.entries)].text == saved
+
+
+def test_the_longest_picks_and_words_still_fit_in_a_drift(client, store):
+    start_the_task(client)
+    form = click(client, lambda: LogButton(EntryKind.DRIFT)).response.modal
+    longest = sorted((label for _, label in theme.DISTRACTIONS), key=len)[-3:]
+
+    def fill(modal):
+        picked(modal.pulled_input, *longest)
+        typed(modal.text_input, "x" * modal.text_input.max_length)
+        typed(modal.next_input, "")
+        picked(modal.mood_input)
+
+    submit(client, lambda: form, fill)
+    drift = store.entries[max(store.entries)]
+    assert drift.kind is EntryKind.DRIFT
+    assert len(drift.text) == TEXT_MAX_LENGTH
 
 
 def test_the_drift_command_opens_the_form_and_with_a_note_logs_at_once(client, store):

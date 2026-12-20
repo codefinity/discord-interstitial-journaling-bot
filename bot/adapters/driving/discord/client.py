@@ -9,7 +9,7 @@ from discord import app_commands
 
 from bot.adapters.driving.discord.ui.channel_card import ChannelCards
 from bot.adapters.driving.discord.ui.hints import LogHints
-from bot.adapters.driving.discord.ui.home import journal_command, start_command
+from bot.adapters.driving.discord.ui.home import journal_command, show_command
 from bot.adapters.driving.discord.ui.journal import (
     DayButton,
     LogButton,
@@ -40,7 +40,7 @@ log = logging.getLogger(__name__)
 
 COMMANDS = (
     journal_command,
-    start_command,
+    show_command,
     end_command,
     log_command,
     break_command,

@@ -19,7 +19,7 @@ Interstitial journaling means writing a few lines every time you switch tasks: w
 ### 1. Tasks
 
 - **Every log belongs to a task.** A task is what the member is working on now, and the parent of every moment, break and drift logged while it runs. Its start and its end are entries too, so the day reads: started, the moments, done.
-- **`/start`** opens a session with the journal's first screen, for the member alone: the card's text and its eight buttons, opening with where they are:
+- **`/show`** shows the journal's first screen, for the member alone: the card's text and its eight buttons, opening with where they are:
   - the task they're on and for how long: "You're on **Write the report** · 25 min in";
   - if the latest thing they logged in it was a break or a drift, that too: "On a break · 12 min so far", or "You drifted 3 min ago", pointing to **Log a moment** for when they're back;
   - its pomodoro timer, if one runs: "🍅 **Focus 2 of 4** · ends 10:25 (in 14 minutes)";
@@ -38,7 +38,7 @@ Interstitial journaling means writing a few lines every time you switch tasks: w
   - **Log a moment** and **I drifted** open the start form, titled "First, what's your task?".
   - **Break** says the pause is the member's own, so there is nothing to log, and offers **Start a task**.
   - `/log`, `/break` and `/drift` without text do the same as their buttons. With text, they say no task is running, with a **Start a task** button.
-- **End task** (on the card, on a receipt, or `/end`) opens a form titled with the task ("Done: Write the report"), which says how long the member has been on it. Its three boxes are **What got done?**, **What's next?** and the feeling, all optional. **`/end done:Drafted the intro next:Reply to Sam`** ends it at once.
+- **End task** (on the card, on a receipt, or `/end`) opens a form titled with the task ("Done: Write the report"), which says how long the member has been on it. Its three boxes are **What got done?**, **What's next?** and the feeling, all optional. **`/end done:Drafted the intro next_step:Reply to Sam`** ends it at once.
 - **Then the bot asks: "Start another task?"** The end's receipt names the task, how long it took and what was logged in it (moments, breaks, drifts). It has two buttons:
   - **Start another task** opens the start form, which offers what's next as the task.
   - **Not now** answers "No rush. **Start a task** is on the journal card whenever you're ready."
@@ -58,13 +58,13 @@ Interstitial journaling means writing a few lines every time you switch tasks: w
   - Otherwise, the task and how long the member has been on it: "On Write the report · 25 min in."
 
   The first box shows the step planned last time: "You planned: open the slides".
-- **`/log`** opens the same form. **`/log did:Sent the invoice next:open the pricing email`** logs at once, without the form.
+- **`/log`** opens the same form. **`/log did:Sent the invoice next_step:open the pricing email`** logs at once, without the form.
 - Every reply is **ephemeral**: only the member sees it.
 
 ### 3. Break and Drift
 
 - **Break** (or `/break`) logs a break in one tap, no typing. The receipt has an **I'm back** button, and the next entry says how long the break lasted.
-- **I drifted** (or `/drift`) is for when the member notices they got distracted. Noticing is coming back, so it opens a short form titled "🎯 I'm back on track": **What pulled you away?** and **Your tiny step back** (both optional, the step showing the one they planned), and how they feel. Sending it logs the drift; its receipt says "Drift caught: back on track!". Discord names a form's button **Submit** and doesn't let bots rename it, so the title carries "I'm back on track". Noticing is the skill, so a drift earns more XP than a break and has its own badge.
+- **I drifted** (or `/drift`) is for when the member notices they got distracted. Noticing is coming back, so it opens a short form titled "🎯 I'm back on track": **What pulled you away?**, a menu of 16 common distractions (phone, messages, email, social media, videos, news, games, shopping, a rabbit hole online, another task, someone interrupting, noise, a stray thought or worry, hunger or thirst, tiredness, feeling stuck or overwhelmed) of which they can pick up to three; **In your own words**, for what the menu doesn't say; and **Your tiny step back** (the one they planned shows in it). All three are optional, and so is how they feel. The drift's text is the picks, then their words: "Phone, videos or TV: one message, then 20 min". Sending it logs the drift; its receipt says "Drift caught: back on track!". Discord names a form's button **Submit** and doesn't let bots rename it, so the title carries "I'm back on track". Noticing is the skill, so a drift earns more XP than a break and has its own badge.
 - Both take an optional note when used as commands: `/break note:walk`, `/drift note:email`. With a note, they log at once, without the form.
 - Both are logged in the running task (see feature 1 for what happens with none).
 
@@ -158,7 +158,7 @@ A visual timer for working in short sprints: a focus (25 minutes by default), th
 - **When a focus ends**, its break starts on its own, from the moment the focus ended, and the bot pings the member **in the channel where the timer started**: "🍅 **Focus 2 done!** You've earned a break, until 10:30. What did it get done? One line keeps the thread." **Log a moment** opens the log form titled "🍅 Focus 2 done!", for a bonus (feature 8). **End task** is there too.
 - **When a break ends**, the ping says "☕ **Break's over!** Ready for focus 3?", with **Start focus 3**. **The next focus never starts on its own**: a tap, never a surprise.
 - Like a nudge, a ping mentions only the member, never names the task (the journal is private), works only for them, deletes itself once answered or after 30 minutes, and goes only where they can still see the channel. A timer found more than 10 minutes after it ended (the bot was offline) closes quietly: no ping, and no break after it.
-- **Focuses count.** A focus that ran its full length counts on its task (the end's receipt, a switch's receipt, `/start`), in `/progress` ("🍅 12 focuses") and in the export ("Done (1h 05m), 🍅 2 focuses"). A focus stopped early counts nowhere, and the card says so kindly: "It ran 12 min, and every minute of focus counts."
+- **Focuses count.** A focus that ran its full length counts on its task (the end's receipt, a switch's receipt, `/show`), in `/progress` ("🍅 12 focuses") and in the export ("Done (1h 05m), 🍅 2 focuses"). A focus stopped early counts nowhere, and the card says so kindly: "It ran 12 min, and every minute of focus counts."
 
 ### 11. Settings, export and erase
 
@@ -221,6 +221,7 @@ On tasks:
 - **One task at a time; starting another switches.** Start a task during a task asks the new task's name, then ends the running one (with an empty end) and starts the new one. Alternatives: ask "End this task first?" before the form, or tasks that run side by side, with a choice of task on each log.
 - **Moments, breaks and drifts need a running task**; with none, Log a moment and I drifted ask for the task first. Alternative: an "untitled" task started on its own.
 - **A break between tasks isn't logged.** Tapping Break with no task running says the pause is the member's own. Alternative: log it outside any task.
+- **The drift form offers 16 common distractions**, up to three picks, saved as the drift's words (no new table), so renaming one later never changes old drifts. Alternatives: one pick only; a list members edit; counting the distractions in the week's patterns.
 - **Wrap-ups and reflections belong to no task**, because they look back over a day or a week.
 - **The end form is all optional**: a member can end a task in one tap and a send. Alternative: require what got done.
 - **The start form offers the last "What's next?"** (from a task's end or a day's wrap-up) as the task's name.

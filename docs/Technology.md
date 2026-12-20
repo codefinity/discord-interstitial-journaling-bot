@@ -17,7 +17,7 @@ uv
 pytest. Tests call the use cases with `asyncio.run`; there is no pytest-asyncio.
 
 ## UI
-Discord embeds, buttons, slash commands (/journal, /start, /end, /log, /break, /drift, /focus, /wrap, /today, /week, /progress, /settings, /export), pop-up forms (modals) with menus, radio buttons and a checkbox, and ephemeral cards (the pomodoro timer's card is edited as the timer runs)
+Discord embeds, buttons, slash commands (/journal, /show, /end, /log, /break, /drift, /focus, /wrap, /today, /week, /progress, /settings, /export), pop-up forms (modals) with menus, radio buttons and a checkbox, and ephemeral cards (the pomodoro timer's card is edited as the timer runs)
 
 ## Database
 SQLite, in write-ahead-logging mode. The write side (SQLAlchemy) owns the schema; the read side reads it with plain SQL. It can be replaced with Postgres later without changing the core (see Architecture.md).

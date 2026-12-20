@@ -12,8 +12,9 @@ a day, so every path here is as short as Discord allows:
   the first is needed. The form picks up where you left off: "You planned:
   open the doc", "Your break lasted 18 min". /log with text logs at once.
 - **Break** is one tap: no form, no typing. **I drifted** opens a short form,
-  "I'm back on track": what pulled you away and your tiny step back (both
-  optional), and how you feel. Sending it logs the drift: noticing is the skill,
+  "I'm back on track": what pulled you away (picked from common distractions,
+  in your own words, or both) and your tiny step back (all optional), and how
+  you feel. Sending it logs the drift: noticing is the skill,
   and noticing is coming back.
 - Moments, breaks and drifts live inside the running task. With none running,
   Log a moment and I drifted ask for the task first (the start form), and a
@@ -86,6 +87,11 @@ PLACEHOLDER_MAX_LENGTH = 100  # Discord's limit for a text box's placeholder and
 LONG_GAP = timedelta(minutes=90)  # a gap the day view marks with an hourglass
 DESCRIPTION_BUDGET = 3800  # characters of an embed's description the day view fills (Discord allows 4096)
 FIELD_VALUE_MAX_LENGTH = 1024  # Discord's limit for an embed field's value
+DRIFT_PICKS_MAX = 3  # distractions a member can pick in the drift form: one often leads to the next
+# Room for the picks ("Phone, social media, a rabbit hole online: ") before what they type, so the two always fit.
+DRIFT_WORDS_MAX_LENGTH = TEXT_MAX_LENGTH - (
+    sum(sorted(len(label) for _, label in theme.DISTRACTIONS)[-DRIFT_PICKS_MAX:]) + 2 * DRIFT_PICKS_MAX
+)
 
 BONUS_LABEL = {
     Bonus.NEXT_STEP: f"{theme.NEXT_EMOJI} next step",
@@ -612,7 +618,11 @@ class LogModal(discord.ui.Modal):
 
 
 class DriftModal(discord.ui.Modal):
-    """I drifted: what pulled them away and their tiny step back (both optional), and how they feel.
+    """I drifted: what pulled them away and their tiny step back (all optional), and how they feel.
+
+    What pulled them away can be picked from common distractions (a tap is
+    quicker than typing), said in their own words, or both: the drift's text is
+    the picks, then their words ("Phone, videos or TV: one message, then 20 min").
 
     Noticing a drift is coming back from it, so sending this form logs the drift
     and says they're back on track. Discord names a form's button Submit, and
@@ -625,10 +635,11 @@ class DriftModal(discord.ui.Modal):
         self.done = done
         last = prompt.last
         planned = f"You planned: {last.next_step}" if last is not None and last.next_step else None
+        self.pulled_input = distraction_select()
         self.text_input = discord.ui.TextInput(
-            placeholder="e.g. My phone, then a video rabbit hole",
+            placeholder="e.g. Checked one message, then 20 min of videos",
             required=False,
-            max_length=TEXT_MAX_LENGTH,
+            max_length=DRIFT_WORDS_MAX_LENGTH,
         )
         self.next_input = discord.ui.TextInput(
             placeholder=_fit(planned or "e.g. Reopen the doc. Tiny steps win!"),
@@ -640,6 +651,13 @@ class DriftModal(discord.ui.Modal):
             discord.ui.Label(
                 text="What pulled you away?",
                 description="Optional. No shame: noticing the drift is the skill.",
+                component=self.pulled_input,
+            )
+        )
+        self.add_item(
+            discord.ui.Label(
+                text="In your own words",
+                description="Optional: what the list doesn't say.",
                 component=self.text_input,
             )
         )
@@ -661,7 +679,7 @@ class DriftModal(discord.ui.Modal):
                     user_id=interaction.user.id,
                     channel_id=self.channel_id,
                     kind=EntryKind.DRIFT,
-                    text=self.text_input.value,
+                    text=drift_text(self.pulled_input.values, self.text_input.value),
                     next_step=self.next_input.value,
                     mood=chosen_mood(self.mood_input),
                 ),
@@ -669,6 +687,30 @@ class DriftModal(discord.ui.Modal):
             )
         except Exception as error:
             await report_failure(interaction, error)
+
+
+def distraction_select() -> discord.ui.Select:
+    """Common distractions, up to three picks. A value is the distraction's words, saved as they are."""
+    return discord.ui.Select(
+        placeholder=f"Pick what fits (up to {DRIFT_PICKS_MAX})",
+        min_values=0,
+        max_values=DRIFT_PICKS_MAX,
+        required=False,
+        options=[discord.SelectOption(label=label, value=label, emoji=emoji) for emoji, label in theme.DISTRACTIONS],
+    )
+
+
+def drift_text(picks: list[str], words: str) -> str:
+    """What pulled them away: the distractions picked, then their own words; blank if neither.
+
+    "Phone, social media: saw one post" reads as one line: the picks after the
+    first start in lower case, as in a sentence.
+    """
+    pulled = ", ".join(pick if place == 0 else pick[:1].lower() + pick[1:] for place, pick in enumerate(picks))
+    words = words.strip()
+    if pulled and words:
+        return f"{pulled}: {words}"
+    return pulled or words
 
 
 class WrapModal(discord.ui.Modal, title="\N{CRESCENT MOON} Wrap up your day"):

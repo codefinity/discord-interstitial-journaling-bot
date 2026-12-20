@@ -172,7 +172,10 @@ def check_modal(modal: discord.ui.Modal) -> None:
             pass
         else:
             assert 1 <= len(component.options) <= 25
-            assert all(len(option.label) <= 100 for option in component.options)
+            assert all(len(option.label) <= 100 and len(option.value) <= 100 for option in component.options)
+            assert len({option.value for option in component.options}) == len(component.options)
+            assert component.min_values <= component.max_values <= len(component.options)
+            assert len(component.placeholder or "") <= 150
 
 
 def run(make):

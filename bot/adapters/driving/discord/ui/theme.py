@@ -143,6 +143,28 @@ BREAK_TIPS = (
     "Rest is part of the work. I'll tell you when it's over. \N{HOURGLASS WITH FLOWING SAND}",
 )
 
+# What the drift form offers for "What pulled you away?": common pulls, screens first, then the
+# room around them, then their own state. A pick is saved as the drift's words, so renaming one
+# never changes old entries.
+DISTRACTIONS = (
+    ("\N{MOBILE PHONE}", "Phone"),
+    ("\N{SPEECH BALLOON}", "Messages or chat"),
+    ("\N{E-MAIL SYMBOL}", "Email"),
+    ("\N{GLOBE WITH MERIDIANS}", "Social media"),
+    ("\N{TELEVISION}", "Videos or TV"),
+    ("\N{NEWSPAPER}", "News"),
+    ("\N{VIDEO GAME}", "Games"),
+    ("\N{SHOPPING TROLLEY}", "Online shopping"),
+    ("\N{RABBIT}", "A rabbit hole online"),
+    ("\N{TWISTED RIGHTWARDS ARROWS}", "Another task"),
+    ("\N{WAVING HAND SIGN}", "Someone interrupted me"),
+    ("\N{SPEAKER WITH THREE SOUND WAVES}", "Noise around me"),
+    ("\N{THOUGHT BALLOON}", "A stray thought or worry"),
+    ("\N{COOKIE}", "Hungry or thirsty"),
+    ("\N{SLEEPING FACE}", "Tired or low energy"),
+    ("\N{PERSEVERING FACE}", "Stuck or overwhelmed"),
+)
+
 _rng = random.Random()
 
 
