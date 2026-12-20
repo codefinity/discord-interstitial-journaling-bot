@@ -1,8 +1,9 @@
 """What the commands that log share (LogEntry, StartTask, EndTask): stamping, rewarding and saving an entry.
 
 An entry is stamped with the time from the Clock and the member's calendar day
-and UTC offset at that moment, earns its XP at once, and, once saved, unlocks
-any badge it reaches. Only commands use this module: it uses the write side.
+and UTC offset at that moment, earns its XP at once (more if it follows a
+pomodoro focus), and, once saved, unlocks any badge it reaches. Only commands
+use this module: it uses the write side.
 """
 
 from dataclasses import dataclass
@@ -18,7 +19,9 @@ from bot.core.ports.driven.achievement_repository import AchievementRepository
 from bot.core.ports.driven.chat_platform import ChannelInfo
 from bot.core.ports.driven.clock import Clock
 from bot.core.ports.driven.entry_repository import EntryRepository
+from bot.core.ports.driven.pomodoro_repository import PomodoroRepository
 from bot.core.ports.driven.profile_repository import ProfileRepository
+from bot.core.use_cases.timers import TimerKeeper
 
 
 @dataclass(frozen=True)
@@ -39,11 +42,13 @@ class EntryRecorder:
         entries: EntryRepository,
         profiles: ProfileRepository,
         achievements: AchievementRepository,
+        pomodoros: PomodoroRepository,
         clock: Clock,
     ) -> None:
         self._entries = entries
         self._profiles = profiles
         self._achievements = achievements
+        self._timers = TimerKeeper(pomodoros=pomodoros)
         self._clock = clock
 
     async def draft(
@@ -77,6 +82,9 @@ class EntryRecorder:
             local_day=today,
             previous=previous,
             task_started_at=task_started_at,
+            focus_done=await self._timers.focus_done_since(
+                user_id, since=previous.logged_at if previous is not None else None, now=now
+            ),
         )
         entry = NewEntry(
             user_id=user_id,

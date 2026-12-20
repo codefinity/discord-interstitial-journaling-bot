@@ -1,7 +1,8 @@
 """Query ports for looking back: progress and badges, the weekly review, and the export."""
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import date, datetime
 
 from bot.core.domain.achievements import Achievement, Goal
@@ -30,6 +31,8 @@ class ProgressCard:
     first_day: date | None
     """The day of their first entry, or None if they have none."""
     tasks_done: int = 0
+    focuses: int = 0
+    """Pomodoro focuses that ran their full length."""
 
 
 @dataclass(frozen=True)
@@ -65,6 +68,8 @@ class JournalExport:
     timezone: str | None
     entries: tuple[EntryView, ...]
     """Every entry, oldest first."""
+    focuses: Mapping[int, int] = field(default_factory=dict)
+    """For each task with any, how many pomodoro focuses ran their full length."""
 
 
 @dataclass(frozen=True)

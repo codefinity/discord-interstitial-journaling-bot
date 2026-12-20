@@ -1,4 +1,8 @@
-"""The nudger asks, every minute, which members to nudge now."""
+"""The nudger asks, every minute, which members to nudge now.
+
+A member whose pomodoro timer runs isn't nudged: they are focusing (or
+resting), and the timer announces its own end.
+"""
 
 from bot.core.domain.nudges import nudge_due
 from bot.core.domain.timezones import local_time
@@ -26,6 +30,8 @@ class ListDueNudges(ListDueNudgesUseCase):
         now = self._clock.now()
         due = []
         for candidate in await self._reader.nudge_candidates():
+            if candidate.timer_running:
+                continue
             profile = candidate.profile
             channel_id = profile.nudge_channel_id
             if channel_id is None or channel_id not in self._journal_channel_ids:

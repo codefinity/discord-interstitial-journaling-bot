@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import discord
 
+from bot.adapters.driving.discord.ui.pomodoro import TimerCards
 from main import build_use_cases
 from tests.fakes import CHANNEL_ID, GUILD_ID, JOURNAL_CHANNEL_IDS, MEMBER_ID
 
@@ -57,6 +58,7 @@ class FakeClient:
         self.channels = {channel.id: channel for channel in channels}
         self.journal_channel_ids = journal_channel_ids
         self.channel_cards = FakeChannelCards()
+        self.timer_cards = TimerCards()
         self.command_mentions: dict[str, str] = {}
         self.use_cases = None
 
@@ -73,6 +75,7 @@ def connect(platform, store, clock, *channels) -> FakeClient:
         profiles=store,
         achievements=store,
         tasks=store,
+        pomodoros=store,
         reader=store,
         clock=clock,
         journal_channel_ids=JOURNAL_CHANNEL_IDS,
@@ -110,9 +113,28 @@ class FakeResponse:
 class FakeFollowup:
     def __init__(self) -> None:
         self.sent: list[tuple[str | None, dict]] = []
+        self.messages: list[FakeSentMessage] = []
 
-    async def send(self, content=None, **kwargs):
+    async def send(self, content=None, wait=False, **kwargs):
         self.sent.append((content, kwargs))
+        if wait:
+            message = FakeSentMessage()
+            self.messages.append(message)
+            return message
+        return None
+
+
+class FakeSentMessage:
+    """A private message the bot sent and kept, to edit it later (a timer card)."""
+
+    def __init__(self) -> None:
+        self.edits: list[dict] = []
+        self.fail_with: Exception | None = None
+
+    async def edit(self, **kwargs):
+        if self.fail_with is not None:
+            raise self.fail_with
+        self.edits.append(kwargs)
 
 
 class FakeMessage:

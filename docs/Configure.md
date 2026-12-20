@@ -93,7 +93,7 @@ The slash commands can take a minute to appear in Discord the first time. If the
 
 ## What members set themselves
 
-Each member sets these in `/settings`, for themselves: their **timezone** (until then their days follow UTC), and **gentle nudges** (off until they turn them on). Nothing in `.env` changes them.
+Each member sets these in `/settings`, for themselves: their **timezone** (until then their days follow UTC), **gentle nudges** (off until they turn them on), and the **pomodoro timer** (off until they turn it on; 25-minute focuses, 5-minute breaks and a 15-minute break after every fourth focus, unless they choose other lengths). Nothing in `.env` changes them.
 
 ## Fixed settings
 
@@ -102,4 +102,5 @@ These are set in code, not in `.env`:
 - The longest entry text (1000 characters) and next step (200 characters): `bot/core/domain/entry.py`.
 - XP, bonuses, levels and badges: `bot/core/domain/rewards.py` and `achievements.py`.
 - The nudge intervals offered, snooze lengths and back-off: `bot/core/domain/nudges.py`. A nudge deletes itself after 20 minutes: `bot/adapters/driving/discord/ui/nudges.py`.
+- The pomodoro lengths offered, the four focuses of a round, and the 10 minutes after which a timer closes without ringing: `bot/core/domain/pomodoro.py`. The ticker's 30 seconds and a ring's 30-minute lifetime: `ui/pomodoro.py`.
 - The privacy hint's interval (24 hours) and lifetime (2 minutes): `ui/hints.py`. The card's 10-second wait before it moves: `ui/channel_card.py`.

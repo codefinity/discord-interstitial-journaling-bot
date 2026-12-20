@@ -13,4 +13,5 @@ class ExportJournal(ExportJournalUseCase):
         return JournalExport(
             timezone=await member_timezone(self._reader, request.user_id),
             entries=tuple(await self._reader.all_entries(request.user_id)),
+            focuses=await self._reader.focus_counts(request.user_id),
         )

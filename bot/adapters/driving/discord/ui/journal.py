@@ -92,6 +92,7 @@ BONUS_LABEL = {
     Bonus.FEELING: "\N{THOUGHT BALLOON} feeling",
     Bonus.FIRST_TODAY: "\N{SUN WITH FACE} first today",
     Bonus.COMEBACK: "\N{SUNRISE} welcome back",
+    Bonus.FOCUS: f"{theme.TOMATO_EMOJI} after a focus",
 }
 
 
@@ -281,18 +282,20 @@ def start_view() -> discord.ui.View:
 
 
 def task_counts(task: TaskView, *, zeros: bool = False) -> str:
-    """What was logged in the task, such as "📝 2 moments · ☕ 1 break", or "" if nothing yet.
+    """What was logged in the task, such as "📝 2 moments · ☕ 1 break · 🍅 1 focus", or "" if nothing yet.
 
-    zeros: name every kind, even those not logged ("🌀 0 drifts").
+    zeros: name every kind of entry, even those not logged ("🌀 0 drifts").
+    Pomodoro focuses are named only once there are some.
     """
     parts = [
-        (task.moments, theme.KIND_EMOJI[EntryKind.NOTE], "moment"),
-        (task.breaks, theme.KIND_EMOJI[EntryKind.BREAK], "break"),
-        (task.drifts, theme.KIND_EMOJI[EntryKind.DRIFT], "drift"),
+        (task.moments, theme.KIND_EMOJI[EntryKind.NOTE], "moment", None),
+        (task.breaks, theme.KIND_EMOJI[EntryKind.BREAK], "break", None),
+        (task.drifts, theme.KIND_EMOJI[EntryKind.DRIFT], "drift", None),
     ]
-    return " \N{MIDDLE DOT} ".join(
-        f"{emoji} {theme.plural(count, word)}" for count, emoji, word in parts if count or zeros
-    )
+    shown = [f"{emoji} {theme.plural(count, word, words)}" for count, emoji, word, words in parts if count or zeros]
+    if task.focuses:
+        shown.append(f"{theme.TOMATO_EMOJI} {theme.plural(task.focuses, 'focus', 'focuses')}")
+    return " \N{MIDDLE DOT} ".join(shown)
 
 
 def suggested_task(prompt: LogPrompt) -> str | None:
@@ -312,13 +315,22 @@ class StartTaskModal(discord.ui.Modal):
     no task running, so the bot asks for the task first. During a task, the
     form says that starting the new one ends the running one, and it ends only
     that one; that task isn't offered.
+
+    With the pomodoro timer on (or focus: the member typed /focus with no task
+    running), the form offers a focus on the new task, ticked.
     """
 
     def __init__(
-        self, channel_id: int, prompt: LogPrompt, *, asked: bool = False, done: discord.Message | None = None
+        self,
+        channel_id: int,
+        prompt: LogPrompt,
+        *,
+        asked: bool = False,
+        focus: bool = False,
+        done: discord.Message | None = None,
     ) -> None:
         self.ending = prompt.task
-        if asked:
+        if asked or focus:
             title = f"{theme.START_EMOJI} First, what's your task?"
         elif self.ending is not None:
             title = f"{theme.START_EMOJI} Switch to a new task"
@@ -344,7 +356,11 @@ class StartTaskModal(discord.ui.Modal):
             max_length=NEXT_STEP_MAX_LENGTH,
         )
         self.mood_input = mood_choice()
-        if asked:
+        settings = prompt.pomodoro
+        self.focus_input = discord.ui.Checkbox(default=True) if focus or settings.enabled else None
+        if focus:
+            description = "A timer runs inside a task. What are you working on?"
+        elif asked:
             description = "Logs live inside a task. What are you working on?"
         elif self.ending is not None:
             spent = f", {theme.duration(prompt.on_task_for)} in" if prompt.on_task_for is not None else ""
@@ -374,6 +390,17 @@ class StartTaskModal(discord.ui.Modal):
             )
         )
         self.add_item(discord.ui.Label(text="How do you feel?", component=self.mood_input))
+        if self.focus_input is not None:
+            self.add_item(
+                discord.ui.Label(
+                    text=f"{theme.TOMATO_EMOJI} Focus with a pomodoro timer",
+                    description=_fit(
+                        f"{settings.focus_minutes} min of focus, then a {settings.short_break_minutes}-min break. "
+                        "Untick to skip it this time."
+                    ),
+                    component=self.focus_input,
+                )
+            )
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         try:
@@ -387,6 +414,7 @@ class StartTaskModal(discord.ui.Modal):
                     first_step=self.step_input.value,
                     mood=chosen_mood(self.mood_input),
                     ending_task_id=self.ending.task_id if self.ending is not None else None,
+                    focus=self.focus_input is not None and self.focus_input.value,
                 ),
                 done=self.done,
             )
@@ -511,7 +539,10 @@ def _fit(text: str) -> str:
 def form_wording(prompt: LogPrompt) -> tuple[str, str, str]:
     """The log form's title, and the first box's description and placeholder, picking up where they left off."""
     last = prompt.last
-    if last is not None and last.kind is EntryKind.BREAK and prompt.since_last is not None and not prompt.first_today:
+    if prompt.focus_done is not None:
+        title = f"{theme.TOMATO_EMOJI} Focus {prompt.focus_done.round} done!"
+        description = f"What did it get done? A sentence or two is plenty (+{BONUS_XP[Bonus.FOCUS]} XP)."
+    elif last is not None and last.kind is EntryKind.BREAK and prompt.since_last is not None and not prompt.first_today:
         title = "\N{HOT BEVERAGE} Welcome back from your break"
         description = f"Your break lasted {theme.duration(prompt.since_last)}. Where are you now?"
     elif prompt.first_today:
@@ -800,6 +831,8 @@ def receipt_embed(receipt: EntryReceipt, *, asking_next: bool = True) -> discord
     lines = [f"{theme.ts(entry.logged_at)} \N{MIDDLE DOT} {said}"]
     if receipt.task is not None:
         lines += ["", task_line(entry, receipt.task)]
+        if receipt.timer is not None and receipt.timer.task_id == receipt.task.task_id:
+            lines.append(theme.timer_line(receipt.timer))
     if entry.text:
         lines += ["", theme.quote(entry.text)]
     if entry.next_step:
@@ -858,6 +891,7 @@ def receipt_view(receipt: EntryReceipt, *, asking_next: bool = True) -> discord.
             actions = [LogButton(EntryKind.NOTE, label="I'm back", style=discord.ButtonStyle.success)]
     if running:
         actions.append(LogButton(EntryKind.END))
+        actions += timer_buttons(receipt)
     view = discord.ui.View(timeout=None)
     for item in actions:
         view.add_item(on_row(item, 0))
@@ -869,6 +903,18 @@ def receipt_view(receipt: EntryReceipt, *, asking_next: bool = True) -> discord.
     if not receipt.timezone_set:
         view.add_item(on_row(SettingsButton(SettingsAction.TIMEZONE, Show.NEW, label="Set timezone"), row))
     return view
+
+
+def timer_buttons(receipt: EntryReceipt) -> list[discord.ui.Item]:
+    """The pomodoro timer, during a task: its card while it runs, or Focus if the member turned the timer on."""
+    # ui/pomodoro.py imports this module (its cards log entries), so it is imported here, once both are loaded.
+    from bot.adapters.driving.discord.ui.pomodoro import TimerAction, TimerButton
+
+    if receipt.timer is not None:
+        return [TimerButton(TimerAction.SHOW, Show.NEW, label="Timer")]
+    if receipt.pomodoro.enabled:
+        return [TimerButton(TimerAction.FOCUS, Show.NEW, label="Focus")]
+    return []
 
 
 def shareable(entry: EntryView) -> bool:

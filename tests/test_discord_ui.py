@@ -33,8 +33,17 @@ from bot.adapters.driving.discord.ui.journal import (
 from bot.adapters.driving.discord.ui.messages import explain
 from bot.adapters.driving.discord.ui.nudges import nudge_view
 from bot.adapters.driving.discord.ui.review import ReflectModal, progress_embed, progress_view, week_embed, week_view
+from bot.adapters.driving.discord.ui.pomodoro import (
+    TimerAction,
+    TimerButton,
+    ring_text,
+    ring_view,
+    timer_embed,
+    timer_view,
+)
 from bot.adapters.driving.discord.ui.settings import (
     NudgeModal,
+    PomodoroModal,
     Show,
     TimezoneModal,
     erase_view,
@@ -46,10 +55,20 @@ from bot.core.domain import errors
 from bot.core.domain.achievements import Achievement, Goal
 from bot.core.domain.entry import NEXT_STEP_MAX_LENGTH, TEXT_MAX_LENGTH, EntryKind, Mood
 from bot.core.domain.nudges import NUDGES_OFF, NudgeSettings
+from bot.core.domain.pomodoro import FOCUSES_PER_ROUND, LONG_BREAK_MINUTES, Phase, PomodoroSettings
 from bot.core.domain.rewards import Bonus, level_for
 from bot.core.domain.streaks import Streak
 from bot.core.domain.task import TITLE_MAX_LENGTH
-from bot.core.ports.driving.queries.journaling import DayView, EntryReceipt, EntryView, LogPrompt, Progress, TaskView
+from bot.core.ports.driving.queries.journaling import (
+    DayView,
+    EntryReceipt,
+    EntryView,
+    LogPrompt,
+    Progress,
+    TaskView,
+    TimerView,
+)
+from bot.core.ports.driving.queries.pomodoro import DueTimer, TimerStatus
 from bot.core.ports.driving.queries.review import DaySummary, JournalExport, ProgressCard, UnlockedAchievement, WeekView
 from bot.core.ports.driving.queries.settings import SettingsView
 from tests.discord_fakes import FakeClient, FakeInteraction, FakeTextChannel
@@ -71,7 +90,13 @@ def task(task_id=1, *, title=LONGEST_TITLE, started_at=NOW - timedelta(hours=1),
         breaks=logs,
         drifts=logs,
         next_step=LONGEST_STEP,
+        focuses=logs,
     )
+
+
+def timer_view_of(phase=Phase.FOCUS, *, round=FOCUSES_PER_ROUND, minutes=LONG_BREAK_MINUTES[-1], closed_at=None):
+    started = NOW - timedelta(minutes=minutes // 2)
+    return TimerView(1, 1, 10, phase, round, started, started + timedelta(minutes=minutes), closed_at)
 
 
 def entry(
@@ -142,6 +167,9 @@ def check_modal(modal: discord.ui.Modal) -> None:
         elif isinstance(component, discord.ui.RadioGroup):
             assert 2 <= len(component.options) <= 10
             assert all(len(option.label) <= 100 and len(option.value) <= 100 for option in component.options)
+            assert sum(option.default for option in component.options) <= 1
+        elif isinstance(component, discord.ui.Checkbox):
+            pass
         else:
             assert 1 <= len(component.options) <= 25
             assert all(len(option.label) <= 100 for option in component.options)
@@ -405,7 +433,14 @@ def test_the_busiest_week_fits():
 def test_settings_cards_fit():
     for settings in (
         SettingsView(None, NOW, NUDGES_OFF, None, None),
-        SettingsView("America/Argentina/ComodRivadavia", NOW, NudgeSettings(180, 22, 2), 1234567890123456789, NOW),
+        SettingsView(
+            "America/Argentina/ComodRivadavia",
+            NOW,
+            NudgeSettings(180, 22, 2),
+            1234567890123456789,
+            NOW,
+            pomodoro=PomodoroSettings(True, 50, 10, 30),
+        ),
     ):
         check_limits(settings_embed(settings))
         check_view(run(lambda: settings_view(settings)))
@@ -463,6 +498,21 @@ def test_every_form_fits():
         lambda: ReflectModal(1),
         lambda: TimezoneModal(Show.EDIT, "Asia/Kolkata"),
         lambda: NudgeModal(Show.EDIT, settings),
+        lambda: PomodoroModal(Show.EDIT, settings),
+        lambda: PomodoroModal(Show.EDIT, replace(settings, pomodoro=PomodoroSettings(True, 50, 10, 30))),
+        lambda: StartTaskModal(  # the timer on, a task running, and a full menu of recent tasks: five parts
+            1,
+            LogPrompt(
+                last=entry(kind=EntryKind.END),
+                first_today=False,
+                since_last=None,
+                task=task(),
+                on_task_for=timedelta(hours=26),
+                recent_tasks=tuple(f"{n:02d}{LONGEST_TITLE}"[:TITLE_MAX_LENGTH] for n in range(30)),
+                pomodoro=PomodoroSettings(True, 50, 10, 30),
+            ),
+        ),
+        lambda: StartTaskModal(1, LogPrompt(last=None, first_today=True, since_last=None), focus=True),
     ):
         check_modal(run(make))
 
@@ -680,3 +730,94 @@ def test_an_unknown_id_lists_the_servers_the_bot_is_in():
     message = unusable_channel(42, None, SERVERS)
     assert "is not a channel the bot can see" in message
     assert "The bot is in: 'Focus Club', 'Study Hall'." in message
+
+
+# --- The pomodoro timer -------------------------------------------------------------------------
+
+
+def timer_statuses():
+    """The timer card in every state, with the longest task name."""
+    settings = PomodoroSettings(True, 50, 10, 30)
+    running = task()
+    states = [TimerStatus(NOW, settings, None, None, 1), TimerStatus(NOW, settings, running, None, 1)]
+    for phase in Phase:
+        states.append(TimerStatus(NOW, settings, running, timer_view_of(phase), FOCUSES_PER_ROUND))
+        for closed in (NOW, NOW + timedelta(hours=1)):  # stopped early, and ran its full length
+            timer = timer_view_of(phase, closed_at=min(closed, timer_view_of(phase).ends_at))
+            states.append(TimerStatus(NOW, settings, running, timer, 1))
+    states.append(TimerStatus(NOW + timedelta(days=1), settings, running, timer_view_of(), 1))  # past its end
+    return states
+
+
+@pytest.mark.parametrize("status", timer_statuses())
+def test_every_timer_card_fits(status):
+    check_limits(timer_embed(status))
+    check_view(run(lambda: timer_view(status)))
+
+
+def test_the_running_focus_card_is_a_visual_timer():
+    status = TimerStatus(NOW, PomodoroSettings(), task(title="Slides"), timer_view_of(round=2, minutes=20), 2)
+    embed = timer_embed(status)
+    assert embed.title == f"{theme.TOMATO_EMOJI} Focus 2 of {FOCUSES_PER_ROUND}"
+    assert f"`{theme.bar(0.5)}` **10 of 20 min**" in embed.description
+    assert "**10 min** left" in embed.description
+    assert f"Round: {theme.tomatoes(1, growing=True)}" in embed.description
+    assert embed.colour == theme.TIMER_COLOUR[Phase.FOCUS]
+
+
+def test_the_round_is_drawn_in_tomatoes():
+    tomato, seedling, empty = theme.TOMATO_EMOJI, "\N{SEEDLING}", "\N{MEDIUM WHITE CIRCLE}"
+    assert theme.tomatoes(0, growing=True) == seedling + empty * 3
+    assert theme.tomatoes(2) == tomato * 2 + empty * 2
+    assert theme.tomatoes(4, growing=True) == tomato * 4
+
+
+def test_every_ring_fits():
+    settings = PomodoroSettings()
+    for phase in Phase:
+        due = DueTimer(1234567890123456789, 1, phase, FOCUSES_PER_ROUND, 10, False)
+        for status in (
+            TimerStatus(NOW, settings, task(), timer_view_of(Phase.LONG_BREAK), 1),
+            TimerStatus(NOW, settings, None, None, 1),
+        ):
+            assert len(ring_text(due, status)) <= 2000
+            check_view(run(lambda: ring_view(due, status)))
+
+
+def test_a_receipt_with_the_timer_fills_its_first_row_at_most():
+    for timer, pomodoro in ((timer_view_of(), PomodoroSettings()), (None, PomodoroSettings(enabled=True))):
+        for kind in (EntryKind.START, EntryKind.NOTE, EntryKind.BREAK, EntryKind.DRIFT):
+            receipt = EntryReceipt(
+                entry(kind=kind, task_id=1), None, (), progress(), False, False, False,
+                task=task(), timer=timer, pomodoro=pomodoro,
+            )
+            check_limits(receipt_embed(receipt))
+            view = run(lambda: receipt_view(receipt))
+            check_view(view)
+            expected = "journal:timer:show:new" if timer is not None else "journal:timer:focus:new"
+            assert expected in [item.custom_id for item in view.children if item.row == 0]
+    assert run(lambda: TimerButton(TimerAction.SHOW, Show.NEW)).item.custom_id == "journal:timer:show:new"
+
+
+def test_the_session_screen_with_a_timer_fits():
+    longest = LogPrompt(
+        last=entry(kind=EntryKind.DRIFT, task_id=1),
+        first_today=False,
+        since_last=timedelta(days=9),
+        task=task(),
+        on_task_for=timedelta(days=9),
+        timer=timer_view_of(),
+    )
+    check_limits(session_embed(longest))
+
+
+def test_the_export_counts_a_tasks_focuses_on_its_end():
+    began = entry(1, kind=EntryKind.START, text=None, next_step=None, mood=None, task_id=7, task_title="Slides")
+    ended = entry(
+        2, kind=EntryKind.END, text="Deck sent", next_step=None, mood=None, at=NOW + timedelta(hours=1), task_id=7,
+        task_title="Slides",
+    )
+    markdown = export_markdown(JournalExport("UTC", (began, ended), {7: 3}), NOW.date())
+    assert f"Done (1h), {theme.TOMATO_EMOJI} 3 focuses: Deck sent" in markdown
+    plain = export_markdown(JournalExport("UTC", (began, ended)), NOW.date())
+    assert "Done (1h): Deck sent" in plain

@@ -13,7 +13,8 @@ from datetime import date, datetime
 
 from bot.core.domain.achievements import Achievement
 from bot.core.domain.nudges import NudgeSettings
-from bot.core.ports.driving.queries.journaling import EntryView, TaskView
+from bot.core.domain.pomodoro import Phase, PomodoroSettings
+from bot.core.ports.driving.queries.journaling import EntryView, TaskView, TimerView
 
 
 @dataclass(frozen=True)
@@ -30,6 +31,8 @@ class JournalTotals:
     """Entries on the day asked about: today, in the member's calendar."""
     tasks_done: int
     """Tasks ended."""
+    focuses: int = 0
+    """Pomodoro focuses that ran their full length."""
 
 
 @dataclass(frozen=True)
@@ -58,6 +61,16 @@ class NudgeCandidate:
     user_id: int
     profile: ProfileRecord
     last_entry_at: datetime | None  # UTC
+    timer_running: bool = False
+    """A pomodoro timer runs: the member is heads-down (or resting), so no nudge."""
+
+
+@dataclass(frozen=True)
+class LiveTimerRecord:
+    """A pomodoro timer that runs, and whose it is."""
+
+    user_id: int
+    timer: TimerView
 
 
 class JournalReader(ABC):
@@ -108,3 +121,19 @@ class JournalReader(ABC):
     @abstractmethod
     async def nudge_candidates(self) -> list[NudgeCandidate]:
         """Return every member with nudges on."""
+
+    @abstractmethod
+    async def pomodoro_settings(self, user_id: int) -> PomodoroSettings:
+        """Return the member's pomodoro settings, or the defaults (off) if they have saved none."""
+
+    @abstractmethod
+    async def latest_timer(self, user_id: int, *, phase: Phase | None = None) -> TimerView | None:
+        """Return the member's most recent timer (of this phase, if given), running or not, or None."""
+
+    @abstractmethod
+    async def live_timers(self) -> list[LiveTimerRecord]:
+        """Return every running timer, the first to run out first."""
+
+    @abstractmethod
+    async def focus_counts(self, user_id: int) -> dict[int, int]:
+        """Return, for each of the member's tasks with any, how many focuses ran their full length."""

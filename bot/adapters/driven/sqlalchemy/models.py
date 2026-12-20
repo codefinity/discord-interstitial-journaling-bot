@@ -14,6 +14,7 @@ from datetime import date, datetime
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
@@ -30,11 +31,12 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from bot.core.domain.achievements import Achievement
 from bot.core.domain.entry import NEXT_STEP_MAX_LENGTH, TEXT_MAX_LENGTH, EntryKind
 from bot.core.domain.nudges import DEFAULT_END_HOUR, DEFAULT_START_HOUR
+from bot.core.domain.pomodoro import FOCUSES_PER_ROUND, Phase
 from bot.core.domain.task import TITLE_MAX_LENGTH
 from bot.core.domain.timezones import TIMEZONE_MAX_LENGTH
 
 
-def _one_of(column: str, values: type[EntryKind] | type[Achievement]) -> str:
+def _one_of(column: str, values: type[EntryKind] | type[Achievement] | type[Phase]) -> str:
     return f"{column} IN ({', '.join(repr(value.value) for value in values)})"
 
 
@@ -172,4 +174,64 @@ class AchievementRow(Base):
         CheckConstraint("xp >= 0", name="ck_achievements_xp"),
         # Finding the badges an entry unlocked, for its receipt; and SET NULL on delete.
         Index("ix_achievements_entry_id", "entry_id"),
+    )
+
+
+class PomodoroSettingsRow(Base):
+    """A member's pomodoro settings, once they have saved them: whether the start form offers it, and its lengths."""
+
+    __tablename__ = "pomodoro_settings"
+
+    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("profiles.user_id"), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean)
+    focus_minutes: Mapped[int] = mapped_column(Integer)
+    short_break_minutes: Mapped[int] = mapped_column(Integer)
+    long_break_minutes: Mapped[int] = mapped_column(Integer)
+
+    __table_args__ = (
+        CheckConstraint(
+            "focus_minutes > 0 AND short_break_minutes > 0 AND long_break_minutes > 0",
+            name="ck_pomodoro_settings_minutes",
+        ),
+    )
+
+
+class TimerRow(Base):
+    """One row per pomodoro timer, a focus or a break, in a task. It closes when it runs out or is stopped."""
+
+    __tablename__ = "timers"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("profiles.user_id"))
+    # Deleting the task (undoing its start) deletes its timers.
+    task_id: Mapped[int] = mapped_column(Integer, ForeignKey("tasks.id", ondelete="CASCADE"))
+    guild_id: Mapped[int] = mapped_column(BigInteger)  # the journal channel's server
+    channel_id: Mapped[int] = mapped_column(BigInteger)  # the journal channel its end is announced in
+    phase: Mapped[str] = mapped_column(String(16))  # a Phase value
+    round: Mapped[int] = mapped_column(Integer)  # which focus of the round, or the focus a break follows
+    started_at: Mapped[datetime] = mapped_column(DateTime)  # UTC
+    ends_at: Mapped[datetime] = mapped_column(DateTime)  # UTC
+    # UTC; NULL while it runs. A timer that ran out closes at its end, so it
+    # ran its full length exactly when closed_at = ends_at.
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+    __table_args__ = (
+        CheckConstraint(_one_of("phase", Phase), name="ck_timers_phase"),
+        CheckConstraint(f"round BETWEEN 1 AND {FOCUSES_PER_ROUND}", name="ck_timers_round"),
+        CheckConstraint("ends_at > started_at", name="ck_timers_ends_at"),
+        CheckConstraint(
+            "closed_at IS NULL OR (closed_at >= started_at AND closed_at <= ends_at)", name="ck_timers_closed_at"
+        ),
+        # One running timer per member: a second start fails here even if two arrive at once.
+        Index(
+            "ux_timers_user_id_live",
+            "user_id",
+            unique=True,
+            sqlite_where=sql_text("closed_at IS NULL"),
+            postgresql_where=sql_text("closed_at IS NULL"),
+        ),
+        # A task's focuses, for its counts; and CASCADE on delete.
+        Index("ix_timers_task_id", "task_id"),
+        # A member's latest timer.
+        Index("ix_timers_user_id_started_at", "user_id", "started_at"),
     )

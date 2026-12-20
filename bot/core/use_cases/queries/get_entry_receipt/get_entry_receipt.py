@@ -52,6 +52,7 @@ class GetEntryReceipt(GetEntryReceiptUseCase):
             if entry.task_id is not None
             else None
         )
+        timer = await self._reader.latest_timer(request.user_id)
         return EntryReceipt(
             entry=entry,
             previous=previous,
@@ -62,4 +63,6 @@ class GetEntryReceipt(GetEntryReceiptUseCase):
             timezone_set=timezone is not None,
             task=task,
             switched_from=switched_from,
+            timer=timer if timer is not None and timer.live else None,
+            pomodoro=await self._reader.pomodoro_settings(request.user_id),
         )

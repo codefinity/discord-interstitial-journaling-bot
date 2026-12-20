@@ -33,6 +33,17 @@ The ADHD sources (an ADHD coach's video, and posts by ADHD writers and apps) agr
 - **Keep entries short**: two to four sentences, or just a line.
 - **Review lightly.** Scroll back every week or two, looking for patterns, not grading yourself. Le Cunff's Plus, Minus, Next (what went well, what didn't, what to try) is a two-minute review.
 
+## The pomodoro timer
+
+Francesco Cirillo's Pomodoro Technique splits work into timed focuses, traditionally 25 minutes, each followed by a short break of about 5 minutes, with a longer break (15 to 30 minutes) after every four. It fits interstitial journaling well: the end of a focus is a switch, so it is a natural moment to write what got done and the next step.
+
+For ADHD, the timer's appeal follows from the points above, rather than from separate studies read for this design:
+
+- It is an **external cue** for time, which time blindness makes hard to feel: the time left is seen, not guessed.
+- A short, fixed focus lowers the bar to **start**: "just 15 minutes" is easier than "the whole task".
+- A break that starts on its own is a gentle stop for **hyperfocus**, which can run for hours past meals and plans.
+- It must stay **optional and forgiving**: a timer that nags, or a missed focus that feels like a failure, works against self-compassion. So the bot keeps it off until a member turns it on, lets the next focus wait for them, and never counts a stopped focus against them.
+
 ## What this means for the bot
 
 | Finding | In the bot |
@@ -48,6 +59,7 @@ The ADHD sources (an ADHD coach's video, and posts by ADHD writers and apps) agr
 | Bookend the day | The first entry of the day is welcomed; **Wrap up my day** asks how it went and tomorrow's first step. |
 | Light weekly review | `/week` shows the patterns, and **Reflect** asks Plus, Minus, Next. |
 | External cues, without nagging | Optional nudges, only in the hours a member chooses; they back off when ignored, and can be snoozed. |
+| Time made visible, a gentle stop | An optional pomodoro timer in the task: a card whose bar fills as the focus runs, a ring when it ends, a break that starts on its own, and a bonus for writing what the focus got done. Nudges wait while it runs. |
 | Use it where you already are | It lives in the Discord channels the community already uses. |
 
 ## Sources
@@ -61,6 +73,10 @@ Read for this design:
 - MyLifeNote's guide to interstitial journaling: <https://blog.mylifenote.ai/interstitial-journaling/>
 - NoteTime, on interstitial journaling with ADHD: <https://www.notetimeapp.com/blog/interstitial-journaling-adhd>
 - Navigate ADHD, on interstitial journaling: <https://navigateadhd.blogspot.com/2026/06/interstitial-journaling.html>
+
+On the pomodoro timer, the technique's own description, from its author:
+
+- Francesco Cirillo, *The Pomodoro Technique* (first published 2006; book edition 2018).
 
 Videos. These couldn't be watched directly, so they were studied through their pages, descriptions and summaries:
 

@@ -24,6 +24,7 @@ def seeded_progress_and_week(path):
             profiles=a.profiles,
             achievements=a.achievements,
             tasks=a.tasks,
+            pomodoros=a.pomodoros,
             reader=a.reader,
             clock=FakeClock(NOW),
             journal_channel_ids=JOURNAL_CHANNEL_IDS,

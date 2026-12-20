@@ -6,6 +6,7 @@ from datetime import UTC, date, datetime, timedelta
 from bot.core.domain.achievements import Achievement
 from bot.core.domain.entry import Entry, EntryKind, Mood, NewEntry
 from bot.core.domain.nudges import NudgeSettings
+from bot.core.domain.pomodoro import POMODORO_DEFAULTS, Phase, PomodoroSettings, Timer, ran_full_length
 from bot.core.domain.profile import Profile
 from bot.core.domain.rewards import Bonus
 from bot.core.domain.task import Task
@@ -17,12 +18,14 @@ from bot.core.ports.driven.journal_reader import (
     AchievementRecord,
     JournalReader,
     JournalTotals,
+    LiveTimerRecord,
     NudgeCandidate,
     ProfileRecord,
 )
+from bot.core.ports.driven.pomodoro_repository import PomodoroRepository
 from bot.core.ports.driven.profile_repository import ProfileRepository
 from bot.core.ports.driven.task_repository import TaskRepository
-from bot.core.ports.driving.queries.journaling import EntryView, TaskView
+from bot.core.ports.driving.queries.journaling import EntryView, TaskView, TimerView
 
 GUILD_ID = 1
 OTHER_GUILD_ID = 2
@@ -80,7 +83,9 @@ class FakeChatPlatform(ChatPlatform):
         )
 
 
-class FakeStore(EntryRepository, ProfileRepository, AchievementRepository, TaskRepository, JournalReader):
+class FakeStore(
+    EntryRepository, ProfileRepository, AchievementRepository, TaskRepository, PomodoroRepository, JournalReader
+):
     """The database as dictionaries, behind both the write side's ports and the read side's."""
 
     def __init__(self) -> None:
@@ -88,8 +93,11 @@ class FakeStore(EntryRepository, ProfileRepository, AchievementRepository, TaskR
         self.profiles: dict[int, Profile] = {}
         self.badges: dict[tuple[int, Achievement], tuple[int | None, int, datetime]] = {}  # -> entry, xp, when
         self.tasks: dict[int, Task] = {}
+        self.pomodoros: dict[int, PomodoroSettings] = {}
+        self.timers: dict[int, Timer] = {}
         self._last_id = 0
         self._last_task_id = 0
+        self._last_timer_id = 0
 
     # --- Write side: entries ---
 
@@ -149,6 +157,8 @@ class FakeStore(EntryRepository, ProfileRepository, AchievementRepository, TaskR
             return False
         for entry_id in [i for i, entry in self.entries.items() if entry.task_id == task_id]:
             await self.delete(entry_id)  # ON DELETE CASCADE
+        for timer_id in [i for i, timer in self.timers.items() if timer.task_id == task_id]:
+            del self.timers[timer_id]  # ON DELETE CASCADE
         return True
 
     async def reopen(self, task_id, *, end_entry_id):
@@ -209,7 +219,45 @@ class FakeStore(EntryRepository, ProfileRepository, AchievementRepository, TaskR
             del self.tasks[task_id]
         for key in [key for key in self.badges if key[0] == user_id]:
             del self.badges[key]
+        for timer_id in [i for i, timer in self.timers.items() if timer.user_id == user_id]:
+            del self.timers[timer_id]
+        self.pomodoros.pop(user_id, None)
         self.profiles.pop(user_id, None)
+
+    # --- Write side: pomodoro ---
+
+    async def get_pomodoro(self, user_id):
+        return self.pomodoros.get(user_id, POMODORO_DEFAULTS)
+
+    async def save_pomodoro(self, user_id, settings):
+        await self.get_or_create(user_id)
+        self.pomodoros[user_id] = settings
+
+    async def live_timer(self, user_id):
+        return next((t for t in self.timers.values() if t.user_id == user_id and t.live), None)
+
+    async def start_timer(self, timer):
+        assert timer.user_id in self.profiles, "the database refuses a timer without a profile"
+        assert timer.task_id in self.tasks, "the database refuses a timer without its task"
+        if await self.live_timer(timer.user_id) is not None:
+            return None  # the unique index on a member's running timer
+        self._last_timer_id += 1
+        self.timers[self._last_timer_id] = Timer(timer_id=self._last_timer_id, closed_at=None, **vars(timer))
+        return self._last_timer_id
+
+    async def close_timer(self, timer_id, *, at):
+        timer = self.timers.get(timer_id)
+        if timer is None or not timer.live:
+            return False
+        assert timer.started_at <= at <= timer.ends_at, "the database refuses a timer closed outside its time"
+        self.timers[timer_id] = replace(timer, closed_at=at)
+        return True
+
+    async def completed_focuses(self, task_id):
+        return sum(1 for t in self.timers.values() if t.task_id == task_id and _completed_focus(t))
+
+    async def last_focus_completed_at(self, user_id):
+        return max((t.ends_at for t in self.timers.values() if t.user_id == user_id and _completed_focus(t)), default=None)
 
     # --- Write side: badges ---
 
@@ -278,6 +326,7 @@ class FakeStore(EntryRepository, ProfileRepository, AchievementRepository, TaskR
             active_days=tuple(sorted({e.local_day for e in mine})),
             entries_today=sum(1 for e in mine if e.local_day == today),
             tasks_done=sum(1 for e in mine if e.kind is EntryKind.END),
+            focuses=sum(1 for t in self.timers.values() if t.user_id == user_id and _completed_focus(t)),
         )
 
     async def profile(self, user_id):
@@ -290,10 +339,29 @@ class FakeStore(EntryRepository, ProfileRepository, AchievementRepository, TaskR
                 user_id=user_id,
                 profile=_record(profile),
                 last_entry_at=max((self.entries[i].logged_at for i in self._ids_of(user_id)), default=None),
+                timer_running=any(t.user_id == user_id and t.live for t in self.timers.values()),
             )
             for user_id, profile in sorted(self.profiles.items())
             if profile.nudges.enabled
         ]
+
+    async def pomodoro_settings(self, user_id):
+        return self.pomodoros.get(user_id, POMODORO_DEFAULTS)
+
+    async def latest_timer(self, user_id, *, phase=None):
+        mine = [i for i, t in self.timers.items() if t.user_id == user_id and (phase is None or t.phase is phase)]
+        return _timer_view(self.timers[max(mine)]) if mine else None
+
+    async def live_timers(self):
+        live = sorted((t for t in self.timers.values() if t.live), key=lambda t: (t.ends_at, t.timer_id))
+        return [LiveTimerRecord(user_id=t.user_id, timer=_timer_view(t)) for t in live]
+
+    async def focus_counts(self, user_id):
+        counts: dict[int, int] = {}
+        for timer in self.timers.values():
+            if timer.user_id == user_id and _completed_focus(timer):
+                counts[timer.task_id] = counts.get(timer.task_id, 0) + 1
+        return counts
 
     def _ids_of(self, user_id: int) -> list[int]:
         return sorted(i for i, entry in self.entries.items() if entry.user_id == user_id)
@@ -316,7 +384,25 @@ class FakeStore(EntryRepository, ProfileRepository, AchievementRepository, TaskR
             breaks=sum(1 for _, e in mine if e.kind is EntryKind.BREAK),
             drifts=sum(1 for _, e in mine if e.kind is EntryKind.DRIFT),
             next_step=steps[-1] if steps else None,
+            focuses=sum(1 for t in self.timers.values() if t.task_id == task_id and _completed_focus(t)),
         )
+
+
+def _completed_focus(timer: Timer) -> bool:
+    return timer.phase is Phase.FOCUS and ran_full_length(ends_at=timer.ends_at, closed_at=timer.closed_at)
+
+
+def _timer_view(timer: Timer) -> TimerView:
+    return TimerView(
+        timer_id=timer.timer_id,
+        task_id=timer.task_id,
+        channel_id=timer.channel_id,
+        phase=timer.phase,
+        round=timer.round,
+        started_at=timer.started_at,
+        ends_at=timer.ends_at,
+        closed_at=timer.closed_at,
+    )
 
 
 def _entity(entry_id: int, entry: NewEntry) -> Entry:

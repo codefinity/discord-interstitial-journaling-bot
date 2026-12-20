@@ -69,6 +69,7 @@ To stop it, press **Ctrl+C** in the terminal, or **Shift+F5** in VS Code. Restar
 - Click **I drifted**: the form "I'm back on track" asks what pulled you away and your tiny step back. Send it: the receipt says you're back, with **Break** and **I drifted** one tap away.
 - Click **End task**, fill in what's next, and send it. The receipt asks **Start another task?**: **Start another task** offers what's next as the task's name. Try **Not now** too.
 - Click **Break** with no task running: there's nothing to log.
+- In `/settings`, click **Pomodoro**, turn it on and pick a 15-minute focus and a 3-minute break. Click **Start a task**: the form has **🍅 Focus with a pomodoro timer**, ticked. Send it, then click **Timer** on the receipt: the card shows the focus filling up, and redraws itself every 30 seconds. When it ends, the bot rings you in the channel and the break starts; **Start focus 2** on the ring starts the next. Log a moment after a focus: the form asks what the focus got done, and the receipt shows **🍅 after a focus**. Type `/focus` with no task running: it asks for the task first.
 - Type `/today`, `/week` and `/progress`. Use ◀ on the day view to see earlier days.
 - In `/settings`, set your timezone, and turn on nudges every 30 minutes. The first nudge comes 30 minutes later, in the channel, mentioning you. Don't answer it: the next one waits twice as long.
 - Post a message in the channel. The bot replies with the privacy hint, which disappears after 2 minutes. About 10 seconds after the last message, the card moves below them.

@@ -3,7 +3,8 @@
 ADHD brains run on interest and quick feedback, so every entry earns XP the
 moment it is logged, and the parts of the method that matter most earn a
 little more: naming the next tiny step, noting how you feel, showing up today,
-and coming back after time away (welcomed, never scolded).
+coming back after time away (welcomed, never scolded), and saying what a
+pomodoro focus got done.
 """
 
 from dataclasses import dataclass
@@ -36,6 +37,7 @@ class Bonus(StrEnum):
     FEELING = "feeling"
     FIRST_TODAY = "first_today"
     COMEBACK = "comeback"
+    FOCUS = "focus"
 
 
 BONUS_XP = {
@@ -43,7 +45,10 @@ BONUS_XP = {
     Bonus.FEELING: 3,
     Bonus.FIRST_TODAY: 10,
     Bonus.COMEBACK: 20,
+    Bonus.FOCUS: 5,
 }
+FOCUS_BONUS_KINDS = frozenset({EntryKind.NOTE, EntryKind.END})
+"""The entries that say what a focus got done: logged after one completes, they earn Bonus.FOCUS."""
 
 
 @dataclass(frozen=True)
@@ -61,10 +66,12 @@ def award_xp(
     local_day: date,
     previous: Entry | None,
     task_started_at: datetime | None = None,
+    focus_done: bool = False,
 ) -> XpAward:
     """The XP a new entry earns, given the member's entry just before it (None for their first).
 
-    task_started_at is when the task an end entry ends was started.
+    task_started_at is when the task an end entry ends was started. focus_done:
+    a pomodoro focus was completed since the member's previous entry.
     """
     if (
         previous is not None
@@ -89,6 +96,8 @@ def award_xp(
         bonuses.append(Bonus.FIRST_TODAY)
     if previous is not None and (local_day - previous.local_day).days >= COMEBACK_DAYS:
         bonuses.append(Bonus.COMEBACK)
+    if focus_done and kind in FOCUS_BONUS_KINDS:
+        bonuses.append(Bonus.FOCUS)
     return XpAward(BASE_XP[kind] + sum(BONUS_XP[bonus] for bonus in bonuses), tuple(bonuses))
 
 

@@ -18,6 +18,8 @@ class StartTaskRequest:
     mood: Mood | None = None
     ending_task_id: int | None = None
     """The running task the member chose to end by starting this one (the form said so), or None if none ran."""
+    focus: bool = False
+    """Start a pomodoro focus on the new task too."""
 
 
 @dataclass(frozen=True)
@@ -39,7 +41,8 @@ class StartTaskUseCase(ABC):
         """Start a task for the member, log its start, award its XP and badges, and return the start entry's ID.
 
         If the task named by ending_task_id is running, it is ended first, at
-        the same moment, with an end entry of its own (a switch).
+        the same moment, with an end entry of its own (a switch). Ending a task
+        stops its pomodoro timer; with focus, a focus starts on the new one.
 
         Raises NotAJournalChannel, CannotViewChannel unless the member can see
         the channel, InvalidTaskTitle, InvalidNextStep, and TaskAlreadyRunning
@@ -51,6 +54,8 @@ class EndTaskUseCase(ABC):
     @abstractmethod
     async def execute(self, request: EndTaskRequest) -> int:
         """End the member's running task, log its end, award its XP and badges, and return the end entry's ID.
+
+        It stops the task's pomodoro timer, if one runs.
 
         Raises NotAJournalChannel, CannotViewChannel, InvalidText (too long),
         InvalidNextStep, and NoTaskRunning if no task runs, or not the one named.

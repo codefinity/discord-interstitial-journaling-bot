@@ -25,6 +25,7 @@ from bot.adapters.driving.discord.ui.journal import (
 )
 from bot.adapters.driving.discord.ui.messages import report_failure
 from bot.adapters.driving.discord.ui.nudges import NudgeButton, Nudger
+from bot.adapters.driving.discord.ui.pomodoro import RingButton, Ticker, TimerButton, TimerCards, focus_command
 from bot.adapters.driving.discord.ui.review import (
     ProgressButton,
     ReflectButton,
@@ -45,6 +46,7 @@ COMMANDS = (
     break_command,
     drift_command,
     wrap_command,
+    focus_command,
     today_command,
     week_command,
     progress_command,
@@ -62,6 +64,8 @@ DYNAMIC_ITEMS = (
     ReflectButton,
     SettingsButton,
     NudgeButton,
+    TimerButton,
+    RingButton,
 )
 
 
@@ -85,6 +89,8 @@ class JournalClient(discord.Client):
         self.channel_cards = ChannelCards()
         self.log_hints = LogHints()
         self.nudger = Nudger(self)
+        self.timer_cards = TimerCards()  # the timer cards members are looking at, redrawn as they run
+        self.ticker = Ticker(self)
         # Each command's clickable mention (</log:123>), once synced (messages.command_ref).
         self.command_mentions: dict[str, str] = {}
         self._use_cases: DiscordUseCases | None = None
@@ -112,6 +118,7 @@ class JournalClient(discord.Client):
         self.command_mentions = {command.name: command.mention for command in synced}
         self.log_hints.log_command = self.command_mentions.get("log", "`/log`")
         self.nudger.start()
+        self.ticker.start()
 
     async def on_ready(self) -> None:
         # Also called after Discord drops the connection and the bot reconnects.
@@ -137,6 +144,7 @@ class JournalClient(discord.Client):
     async def close(self) -> None:
         self.channel_cards.close()
         self.nudger.close()
+        self.ticker.close()
         await super().close()
 
     async def _on_app_command_error(

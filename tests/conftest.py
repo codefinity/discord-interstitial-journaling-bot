@@ -37,6 +37,7 @@ def use_cases(platform, store, clock) -> DiscordUseCases:
         profiles=store,
         achievements=store,
         tasks=store,
+        pomodoros=store,
         reader=store,
         clock=clock,
         journal_channel_ids=JOURNAL_CHANNEL_IDS,

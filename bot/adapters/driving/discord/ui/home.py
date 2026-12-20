@@ -3,7 +3,7 @@
 The card is the first screen: the method in a few lines and the buttons that
 do it. /start opens a session with it, privately, saying where the member is:
 the task they're on (on a break, or back from a drift, if that's the latest), with its
-moments, breaks and drifts, or no task yet. /journal explains the method at length.
+moments, breaks and drifts, and its pomodoro timer if one runs; or no task yet. /journal explains the method at length.
 ADHD-friendly means few choices up front: the first row is the task (Start a
 task, End task), the second what is logged while it runs (Log a moment, and
 the one-tap Break and I drifted), and the rest is one row below.
@@ -80,6 +80,8 @@ def session_lines(prompt: LogPrompt) -> str:
         )
     else:
         lines.append("Log as you go, **End task** when you're done, or **Start a task** to switch.")
+    if prompt.timer is not None:
+        lines.append(f"{theme.timer_line(prompt.timer)}. Type `/focus` to see it.")
     lines.append(f"So far: {task_counts(task, zeros=True)}")
     return "\n".join(lines)
 
@@ -126,6 +128,7 @@ def home_embed(interaction: discord.Interaction) -> discord.Embed:
             f"{ref('log')}: log a moment (add text to skip the form)\n"
             f"{ref('break')}: one tap, I'll time it\n"
             f"{ref('drift')}: caught yourself drifting? Log it, guilt-free\n"
+            f"{ref('focus')}: a visual pomodoro timer for your task\n"
             f"{ref('wrap')}: close your day, plan tomorrow's first step"
         ),
         inline=False,
@@ -136,7 +139,7 @@ def home_embed(interaction: discord.Interaction) -> discord.Embed:
             f"{ref('today')}: your day as a timeline\n"
             f"{ref('week')}: patterns, and a 2-minute reflection\n"
             f"{ref('progress')}: level, streak, badges\n"
-            f"{ref('settings')}: timezone, gentle nudges, export, erase"
+            f"{ref('settings')}: timezone, gentle nudges, pomodoro timer, export, erase"
         ),
         inline=False,
     )

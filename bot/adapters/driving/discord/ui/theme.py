@@ -12,6 +12,8 @@ from datetime import date, datetime, timedelta
 import discord
 
 from bot.core.domain.entry import EntryKind, Mood
+from bot.core.domain.pomodoro import FOCUSES_PER_ROUND, Phase
+from bot.core.ports.driving.queries.journaling import TimerView
 
 BRAND = discord.Colour(0x7C5CFF)
 GOLD = discord.Colour(0xF5C542)
@@ -60,6 +62,18 @@ MOOD_LABEL = {
     Mood.OKAY: "okay",
     Mood.GOOD: "good",
     Mood.GREAT: "great",
+}
+
+TOMATO_EMOJI = "\N{TOMATO}"
+TIMER_COLOUR = {
+    Phase.FOCUS: discord.Colour(0xE5533D),  # tomato
+    Phase.SHORT_BREAK: KIND_COLOUR[EntryKind.BREAK],
+    Phase.LONG_BREAK: KIND_COLOUR[EntryKind.BREAK],
+}
+PHASE_EMOJI = {
+    Phase.FOCUS: TOMATO_EMOJI,
+    Phase.SHORT_BREAK: "\N{HOT BEVERAGE}",
+    Phase.LONG_BREAK: "\N{PALM TREE}",
 }
 
 NEXT_EMOJI = "\N{DIRECT HIT}"
@@ -114,6 +128,20 @@ ENCOURAGEMENTS = {
         "Another one in the books. \N{BOOKS}",
     ),
 }
+
+FOCUS_TIPS = (
+    "One thing at a time. I'll ping you when it's over. \N{TOMATO}",
+    "Phone face down? Tabs closed? You've got this. \N{FLEXED BICEPS}",
+    "Drifted? Tap I drifted and come right back: catching it is the skill. \N{CYCLONE}",
+    "A thought popped up? Log it as a moment and let it go. \N{MEMO}",
+    "Only the next tiny step matters right now. \N{DIRECT HIT}",
+)
+BREAK_TIPS = (
+    "Stand up, stretch, sip some water. Screens can wait. \N{HERB}",
+    "Look at something far away for a bit. Your eyes say thanks. \N{EYES}",
+    "Move a little: a walk to the window counts. \N{FOOTPRINTS}",
+    "Rest is part of the work. I'll tell you when it's over. \N{HOURGLASS WITH FLOWING SAND}",
+)
 
 _rng = random.Random()
 
@@ -186,3 +214,32 @@ def quote(text: str, limit: int = 700) -> str:
     """The text as a Discord block quote, cut to the limit."""
     cut = text if len(text) <= limit else text[: limit - 1].rstrip() + "\N{HORIZONTAL ELLIPSIS}"
     return "\n".join(f"> {line}" if line else ">" for line in cut.splitlines())
+
+
+def phase_name(phase: Phase, round: int) -> str:
+    """ "Focus 2 of 4", "Short break", "Long break"."""
+    match phase:
+        case Phase.FOCUS:
+            return f"Focus {round} of {FOCUSES_PER_ROUND}"
+        case Phase.SHORT_BREAK:
+            return "Short break"
+        case Phase.LONG_BREAK:
+            return "Long break"
+
+
+def tomatoes(done: int, *, growing: bool = False) -> str:
+    """The round so far, such as 🍅🌱⚪⚪: a tomato per focus done, a seedling for the one under way."""
+    done = max(0, min(done, FOCUSES_PER_ROUND))
+    marks = [TOMATO_EMOJI] * done
+    if growing and done < FOCUSES_PER_ROUND:
+        marks.append("\N{SEEDLING}")
+    marks += ["\N{MEDIUM WHITE CIRCLE}"] * (FOCUSES_PER_ROUND - len(marks))
+    return "".join(marks)
+
+
+def timer_line(timer: TimerView) -> str:
+    """A running timer in a line, such as "🍅 **Focus 2 of 4** · ends 10:25 (in 14 minutes)"; Discord counts down."""
+    return (
+        f"{PHASE_EMOJI[timer.phase]} **{phase_name(timer.phase, timer.round)}** \N{MIDDLE DOT} "
+        f"ends {ts(timer.ends_at)} ({ts(timer.ends_at, 'R')})"
+    )

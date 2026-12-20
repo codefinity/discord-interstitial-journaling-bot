@@ -22,6 +22,7 @@ from bot.adapters.driven.discord.chat_platform import DiscordChatPlatform
 from bot.adapters.driven.sqlalchemy.achievement_repository import SqlAlchemyAchievementRepository
 from bot.adapters.driven.sqlalchemy.database import Database, OutdatedDatabase
 from bot.adapters.driven.sqlalchemy.entry_repository import SqlAlchemyEntryRepository
+from bot.adapters.driven.sqlalchemy.pomodoro_repository import SqlAlchemyPomodoroRepository
 from bot.adapters.driven.sqlalchemy.profile_repository import SqlAlchemyProfileRepository
 from bot.adapters.driven.sqlalchemy.task_repository import SqlAlchemyTaskRepository
 from bot.adapters.driven.sqlite.journal_reader import SqliteJournalReader
@@ -33,17 +34,22 @@ from bot.core.ports.driven.chat_platform import ChatPlatform
 from bot.core.ports.driven.clock import Clock
 from bot.core.ports.driven.entry_repository import EntryRepository
 from bot.core.ports.driven.journal_reader import JournalReader
+from bot.core.ports.driven.pomodoro_repository import PomodoroRepository
 from bot.core.ports.driven.profile_repository import ProfileRepository
 from bot.core.ports.driven.task_repository import TaskRepository
 from bot.core.use_cases.commands.delete_entry import DeleteEntry
 from bot.core.use_cases.commands.end_task import EndTask
 from bot.core.use_cases.commands.erase_journal import EraseJournal
+from bot.core.use_cases.commands.finish_timer import FinishTimer
 from bot.core.use_cases.commands.log_entry import LogEntry
 from bot.core.use_cases.commands.record_nudge_sent import RecordNudgeSent
 from bot.core.use_cases.commands.set_nudges import SetNudges
+from bot.core.use_cases.commands.set_pomodoro import SetPomodoro
 from bot.core.use_cases.commands.set_timezone import SetTimezone
 from bot.core.use_cases.commands.snooze_nudges import SnoozeNudges
+from bot.core.use_cases.commands.start_focus import StartFocus
 from bot.core.use_cases.commands.start_task import StartTask
+from bot.core.use_cases.commands.stop_timer import StopTimer
 from bot.core.use_cases.queries.export_journal import ExportJournal
 from bot.core.use_cases.queries.get_day import GetDay
 from bot.core.use_cases.queries.get_entry import GetEntry
@@ -51,8 +57,10 @@ from bot.core.use_cases.queries.get_entry_receipt import GetEntryReceipt
 from bot.core.use_cases.queries.get_log_prompt import GetLogPrompt
 from bot.core.use_cases.queries.get_progress import GetProgress
 from bot.core.use_cases.queries.get_settings import GetSettings
+from bot.core.use_cases.queries.get_timer import GetTimer
 from bot.core.use_cases.queries.get_week import GetWeek
 from bot.core.use_cases.queries.list_due_nudges import ListDueNudges
+from bot.core.use_cases.queries.list_due_timers import ListDueTimers
 
 log = logging.getLogger(__name__)
 
@@ -161,6 +169,7 @@ def build_use_cases(
     profiles: ProfileRepository,
     achievements: AchievementRepository,
     tasks: TaskRepository,
+    pomodoros: PomodoroRepository,
     reader: JournalReader,
     clock: Clock,
     journal_channel_ids: frozenset[int],
@@ -172,6 +181,7 @@ def build_use_cases(
         profiles=profiles,
         achievements=achievements,
         tasks=tasks,
+        pomodoros=pomodoros,
         clock=clock,
         journal_channel_ids=journal_channel_ids,
     )
@@ -187,6 +197,12 @@ def build_use_cases(
         snooze_nudges=SnoozeNudges(profiles=profiles, clock=clock),
         record_nudge_sent=RecordNudgeSent(profiles=profiles, clock=clock),
         erase_journal=EraseJournal(profiles=profiles),
+        set_pomodoro=SetPomodoro(pomodoros=pomodoros),
+        start_focus=StartFocus(
+            platform=platform, tasks=tasks, pomodoros=pomodoros, clock=clock, journal_channel_ids=journal_channel_ids
+        ),
+        stop_timer=StopTimer(pomodoros=pomodoros, clock=clock),
+        finish_timer=FinishTimer(tasks=tasks, pomodoros=pomodoros, clock=clock),
         get_entry_receipt=GetEntryReceipt(reader=reader, clock=clock),
         get_entry=GetEntry(reader=reader),
         get_log_prompt=GetLogPrompt(reader=reader, clock=clock),
@@ -196,6 +212,10 @@ def build_use_cases(
         export_journal=ExportJournal(reader=reader),
         get_settings=GetSettings(reader=reader, clock=clock),
         list_due_nudges=ListDueNudges(
+            platform=platform, reader=reader, clock=clock, journal_channel_ids=journal_channel_ids
+        ),
+        get_timer=GetTimer(reader=reader, clock=clock),
+        list_due_timers=ListDueTimers(
             platform=platform, reader=reader, clock=clock, journal_channel_ids=journal_channel_ids
         ),
     )
@@ -216,6 +236,7 @@ async def run(settings: Settings) -> None:
             profiles=SqlAlchemyProfileRepository(database.sessions),
             achievements=SqlAlchemyAchievementRepository(database.sessions),
             tasks=SqlAlchemyTaskRepository(database.sessions),
+            pomodoros=SqlAlchemyPomodoroRepository(database.sessions),
             reader=reader,
             clock=SystemClock(),
             journal_channel_ids=settings.journal_channel_ids,

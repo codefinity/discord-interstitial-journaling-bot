@@ -30,7 +30,8 @@ class LogEntryUseCase(ABC):
 
         A moment, a break or a drift goes in the member's running task; a
         wrap-up or a reflection in no task. Tasks start and end with StartTask
-        and EndTask, not here (ValueError).
+        and EndTask, not here (ValueError). A break stops a pomodoro focus that
+        runs (not a pomodoro break).
 
         Raises NotAJournalChannel, CannotViewChannel unless the member can see
         the channel, InvalidText (missing for a note, wrap or reflection, or too

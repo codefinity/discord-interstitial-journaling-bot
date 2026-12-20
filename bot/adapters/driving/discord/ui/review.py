@@ -178,7 +178,8 @@ def progress_embed(card: ProgressCard) -> discord.Embed:
         value=(
             f"\N{JIGSAW PUZZLE PIECE} {card.entries} entries\n"
             f"{theme.DONE_EMOJI} {theme.plural(card.tasks_done, 'task')} done\n"
-            f"{theme.NEXT_EMOJI} {card.next_steps} next steps\n"
+            + (f"{theme.TOMATO_EMOJI} {theme.plural(card.focuses, 'focus', 'focuses')}\n" if card.focuses else "")
+            + f"{theme.NEXT_EMOJI} {card.next_steps} next steps\n"
             f"\N{CYCLONE} {card.drifts} drifts caught\n"
             f"\N{CALENDAR} {card.active_days} active days"
         ),

@@ -1,7 +1,7 @@
 """Query ports for logging: the receipt after an entry, the log form's prompt, one entry, and a day's timeline.
 
 Their read models carry the tasks too: the task an entry belongs to, and the
-member's running task.
+member's running task; and the pomodoro timer, when one runs.
 """
 
 from abc import ABC, abstractmethod
@@ -10,6 +10,7 @@ from datetime import UTC, date, datetime, timedelta, timezone
 
 from bot.core.domain.achievements import Achievement
 from bot.core.domain.entry import EntryKind, Mood
+from bot.core.domain.pomodoro import POMODORO_DEFAULTS, Phase, PomodoroSettings, ran_full_length
 from bot.core.domain.rewards import Bonus, Level
 from bot.core.domain.streaks import Streak
 
@@ -53,10 +54,40 @@ class TaskView:
     drifts: int
     next_step: str | None
     """The latest next step logged while it ran (its first step, or a moment's), or None."""
+    focuses: int = 0
+    """Its pomodoro focuses that ran their full length."""
 
     @property
     def running(self) -> bool:
         return self.ended_at is None
+
+
+@dataclass(frozen=True)
+class TimerView:
+    """A pomodoro timer: a focus or a break, in a task."""
+
+    timer_id: int
+    task_id: int
+    channel_id: int
+    phase: Phase
+    round: int
+    """Which focus of the round it is, or for a break, the focus it follows."""
+    started_at: datetime  # UTC
+    ends_at: datetime  # UTC
+    closed_at: datetime | None  # UTC; None while it runs
+
+    @property
+    def live(self) -> bool:
+        return self.closed_at is None
+
+    @property
+    def completed(self) -> bool:
+        """It ran its full length (not stopped early)."""
+        return ran_full_length(ends_at=self.ends_at, closed_at=self.closed_at)
+
+    @property
+    def length(self) -> timedelta:
+        return self.ends_at - self.started_at
 
 
 @dataclass(frozen=True)
@@ -89,6 +120,9 @@ class EntryReceipt:
     """The task the entry belongs to, as it is now; None for a wrap-up or a reflection."""
     switched_from: TaskView | None = None
     """For a start that switched tasks, the task it ended; previous is that task's end."""
+    timer: TimerView | None = None
+    """The member's running pomodoro timer, or None."""
+    pomodoro: PomodoroSettings = POMODORO_DEFAULTS
 
 
 @dataclass(frozen=True)
@@ -110,6 +144,12 @@ class LogPrompt:
     """How long the running task has run, or None."""
     recent_tasks: tuple[str, ...] = ()
     """The names of the member's latest tasks (up to RECENT_TASKS), newest first: the start form offers them."""
+    pomodoro: PomodoroSettings = POMODORO_DEFAULTS
+    """With the timer on, the start form offers it, ticked."""
+    timer: TimerView | None = None
+    """The member's running pomodoro timer, or None."""
+    focus_done: TimerView | None = None
+    """A focus that ran its full length since the member's last entry, or None: the log form asks what it got done."""
 
 
 @dataclass(frozen=True)

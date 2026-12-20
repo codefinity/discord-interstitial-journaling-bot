@@ -163,7 +163,7 @@ sudo systemctl restart journalbot
 sudo systemctl stop journalbot
 ```
 
-While the bot is stopped, the buttons and commands don't answer, and no nudges are sent. Members' journals are safe in the database; when the bot starts again, every button works again, even on old messages.
+While the bot is stopped, the buttons and commands don't answer, and no nudges or timer rings are sent. A timer that ran out more than 10 minutes before the bot started again closes without ringing. Members' journals are safe in the database; when the bot starts again, every button works again, even on old messages.
 
 ### Update the bot
 
@@ -185,7 +185,7 @@ exit
 sudo systemctl restart journalbot
 ```
 
-The bot doesn't migrate its database. If a new version changes the tables (as tasks did), it refuses to start with the old database and logs `The database ... was made by an older version of the bot`. Then back up the database (below), stop the service, move `/opt/journalbot/journal.db` and the `journal.db-wal` and `journal.db-shm` files beside it away, and start the service: it creates a new, empty database, and members start new journals.
+The bot doesn't migrate its database. A new version that only adds tables (as the pomodoro timer did) needs nothing: the bot creates them when it starts, and members keep their journals. If a new version changes existing tables (as tasks did), it refuses to start with the old database and logs `The database ... was made by an older version of the bot`. Then back up the database (below), stop the service, move `/opt/journalbot/journal.db` and the `journal.db-wal` and `journal.db-shm` files beside it away, and start the service: it creates a new, empty database, and members start new journals.
 
 ### Back up the database
 

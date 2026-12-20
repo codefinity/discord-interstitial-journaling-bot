@@ -1,15 +1,17 @@
-"""Discord UI for a member's settings: timezone, gentle nudges, exporting and erasing their journal.
+"""Discord UI for a member's settings: timezone, gentle nudges, the pomodoro timer, exporting and erasing.
 
 /settings (or the cards' gear button) shows a private card with the member's
-timezone, the time it gives (so they can check it), and their nudges. Its
-buttons open small forms: the timezone is typed ("Kolkata", "PST", "UTC+2"),
-the nudges are picked from menus inside the form. Every button is a
+timezone, the time it gives (so they can check it), their nudges and their
+pomodoro timer. Its buttons open small forms: the timezone is typed
+("Kolkata", "PST", "UTC+2"), the nudges are picked from menus inside the form,
+and the timer's lengths from radio buttons. Every button is a
 DynamicItem whose custom ID says what it does and whether it redraws the card
 it is on (edit) or answers with a new one (new).
 """
 
 import io
 import re
+from collections.abc import Mapping
 from datetime import date, datetime
 from enum import StrEnum
 from typing import Any, Self
@@ -33,7 +35,9 @@ from bot.adapters.driving.discord.ui.messages import (
 from bot.core.domain.entry import EntryKind
 from bot.core.domain.errors import DomainError
 from bot.core.domain.nudges import NUDGE_INTERVALS
+from bot.core.domain.pomodoro import FOCUS_MINUTES, FOCUSES_PER_ROUND, LONG_BREAK_MINUTES, SHORT_BREAK_MINUTES
 from bot.core.domain.timezones import TIMEZONE_MAX_LENGTH
+from bot.core.ports.driving.commands.pomodoro import SetPomodoroRequest
 from bot.core.ports.driving.commands.settings import (
     EraseJournalRequest,
     SetNudgesRequest,
@@ -53,6 +57,7 @@ class Action(StrEnum):
     OPEN = "open"
     TIMEZONE = "timezone"
     NUDGES = "nudges"
+    POMODORO = "pomodoro"
     SNOOZE = "snooze"
     EXPORT = "export"
     ERASE = "erase"
@@ -64,6 +69,7 @@ BUTTONS: dict[Action, tuple[str, str, discord.ButtonStyle]] = {  # label, emoji,
     Action.OPEN: ("Settings", "\N{GEAR}", discord.ButtonStyle.secondary),
     Action.TIMEZONE: ("Timezone", "\N{EARTH GLOBE EUROPE-AFRICA}", discord.ButtonStyle.primary),
     Action.NUDGES: ("Nudges", "\N{ALARM CLOCK}", discord.ButtonStyle.primary),
+    Action.POMODORO: ("Pomodoro", theme.TOMATO_EMOJI, discord.ButtonStyle.primary),
     Action.SNOOZE: ("Pause 2h", "\N{SLEEPING SYMBOL}", discord.ButtonStyle.secondary),
     Action.EXPORT: ("Export", "\N{OUTBOX TRAY}", discord.ButtonStyle.secondary),
     Action.ERASE: ("Erase...", "\N{WASTEBASKET}", discord.ButtonStyle.secondary),
@@ -117,6 +123,9 @@ async def handle(interaction: discord.Interaction, action: Action, show: Show) -
         case Action.NUDGES:
             settings = await use_cases.get_settings.execute(GetSettingsRequest(user_id))
             await interaction.response.send_modal(NudgeModal(show, settings))
+        case Action.POMODORO:
+            settings = await use_cases.get_settings.execute(GetSettingsRequest(user_id))
+            await interaction.response.send_modal(PomodoroModal(show, settings))
         case Action.EXPORT:
             await send_export(interaction)
         case Action.ERASE:
@@ -144,7 +153,7 @@ async def show_settings(interaction: discord.Interaction, show: Show, *, begun: 
     await present(interaction, show, embed=settings_embed(settings), view=settings_view(settings))
 
 
-@app_commands.command(name="settings", description="Your timezone, gentle nudges, export and privacy.")
+@app_commands.command(name="settings", description="Your timezone, gentle nudges, pomodoro timer, export and privacy.")
 @app_commands.guild_only()
 async def settings_command(interaction: discord.Interaction) -> None:
     if await guard(interaction) is None:
@@ -190,9 +199,22 @@ def settings_embed(settings: SettingsView) -> discord.Embed:
         nudge_text = f"**Every {nudges.interval_minutes} min**, {hours}{where}."
         if settings.snoozed_until is not None:
             nudge_text += f"\n\N{SLEEPING SYMBOL} Paused until {theme.ts(settings.snoozed_until)}."
+    pomodoro = settings.pomodoro
+    lengths = (
+        f"{pomodoro.focus_minutes}-min focuses, {pomodoro.short_break_minutes}-min breaks, and a "
+        f"{pomodoro.long_break_minutes}-min break after every {FOCUSES_PER_ROUND}th"
+    )
+    if pomodoro.enabled:
+        pomodoro_text = f"**On:** {lengths}. Starting a task offers it, ticked; `/focus` any time."
+    else:
+        pomodoro_text = (
+            f"**Off.** A visual focus timer for your tasks: {lengths}. Tap **Pomodoro** to have every new task "
+            "offer it, or type `/focus` once."
+        )
     embed = discord.Embed(title=SETTINGS_TITLE, colour=theme.BRAND)
     embed.add_field(name="\N{EARTH GLOBE EUROPE-AFRICA} Timezone", value=timezone, inline=False)
     embed.add_field(name="\N{ALARM CLOCK} Gentle nudges", value=nudge_text, inline=False)
+    embed.add_field(name=f"{theme.TOMATO_EMOJI} Pomodoro timer", value=pomodoro_text, inline=False)
     embed.add_field(
         name="\N{LOCK} Privacy",
         value=(
@@ -210,6 +232,7 @@ def settings_view(settings: SettingsView) -> discord.ui.View:
     view.add_item(SettingsButton(Action.NUDGES))
     if settings.nudges.enabled and settings.snoozed_until is None:
         view.add_item(SettingsButton(Action.SNOOZE))
+    view.add_item(SettingsButton(Action.POMODORO))
     view.add_item(SettingsButton(Action.EXPORT, Show.NEW))
     view.add_item(SettingsButton(Action.ERASE))
     return view
@@ -348,6 +371,88 @@ class NudgeModal(discord.ui.Modal, title="Gentle nudges"):
             await report_failure(interaction, error)
 
 
+ON = "on"
+
+
+class PomodoroModal(discord.ui.Modal, title=f"{theme.TOMATO_EMOJI} Pomodoro timer"):
+    """Whether starting a task offers the timer, and its lengths, as radio buttons: everything in view, one tap each."""
+
+    def __init__(self, show: Show, settings: SettingsView) -> None:
+        super().__init__(timeout=MODAL_TIMEOUT)
+        self.show = show
+        self.current = current = settings.pomodoro
+        self.enabled = discord.ui.RadioGroup(
+            options=[
+                discord.RadioGroupOption(
+                    label=f"{theme.TOMATO_EMOJI} On: offer it when I start a task", value=ON, default=current.enabled
+                ),
+                discord.RadioGroupOption(
+                    label="Off: only when I type /focus", value=OFF, default=not current.enabled
+                ),
+            ],
+        )
+        self.focus = _minutes_choice(FOCUS_MINUTES, current.focus_minutes)
+        self.short_break = _minutes_choice(SHORT_BREAK_MINUTES, current.short_break_minutes)
+        self.long_break = _minutes_choice(LONG_BREAK_MINUTES, current.long_break_minutes)
+        self.add_item(
+            discord.ui.Label(
+                text="Pomodoro timer",
+                description="A visual countdown: focus, then a break. I'll ping you at each switch.",
+                component=self.enabled,
+            )
+        )
+        self.add_item(
+            discord.ui.Label(
+                text="Focus length",
+                description="25 min is the classic. Shorter is fine: starting is what counts.",
+                component=self.focus,
+            )
+        )
+        self.add_item(discord.ui.Label(text="Short break", description="After each focus.", component=self.short_break))
+        self.add_item(
+            discord.ui.Label(
+                text="Long break",
+                description=f"After every {FOCUSES_PER_ROUND}th focus of a task.",
+                component=self.long_break,
+            )
+        )
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        try:
+            await begin(interaction, self.show)
+            # A choice left as it was still sends it; the fallbacks are for safety.
+            current = self.current
+            try:
+                await client_of(interaction).use_cases.set_pomodoro.execute(
+                    SetPomodoroRequest(
+                        user_id=interaction.user.id,
+                        enabled=self.enabled.value == ON if self.enabled.value else current.enabled,
+                        focus_minutes=int(self.focus.value) if self.focus.value else current.focus_minutes,
+                        short_break_minutes=(
+                            int(self.short_break.value) if self.short_break.value else current.short_break_minutes
+                        ),
+                        long_break_minutes=(
+                            int(self.long_break.value) if self.long_break.value else current.long_break_minutes
+                        ),
+                    )
+                )
+            except DomainError as error:
+                await refuse(interaction, error)
+                return
+            await show_settings(interaction, self.show, begun=True)
+        except Exception as error:
+            await report_failure(interaction, error)
+
+
+def _minutes_choice(offered: tuple[int, ...], selected: int) -> discord.ui.RadioGroup:
+    return discord.ui.RadioGroup(
+        options=[
+            discord.RadioGroupOption(label=f"{minutes} min", value=str(minutes), default=minutes == selected)
+            for minutes in offered
+        ],
+    )
+
+
 def _hour_select(selected: int) -> discord.ui.Select:
     return discord.ui.Select(
         options=[
@@ -409,7 +514,7 @@ def export_markdown(export: JournalExport, today: date) -> str:
 
         indent = "  " if nested else ""
         when = entry.local_logged_at
-        first, *rest = export_label(entry, started).splitlines() or [""]
+        first, *rest = export_label(entry, started, export.focuses).splitlines() or [""]
         lines.append(f"{indent}- **{when:%H:%M}** {theme.KIND_EMOJI[entry.kind]} {first}")
         lines += [f"{indent}  {line}" for line in rest]
         if entry.next_step:
@@ -420,11 +525,13 @@ def export_markdown(export: JournalExport, today: date) -> str:
     return "\n".join(lines) + "\n"
 
 
-def export_label(entry: EntryView, started: dict[int, datetime]) -> str:
+def export_label(entry: EntryView, started: dict[int, datetime], focuses: Mapping[int, int]) -> str:
     if entry.kind is EntryKind.START and entry.task_title:
         return f"Started: **{entry.task_title}**"
     if entry.kind is EntryKind.END:
         start = started.get(entry.task_id) if entry.task_id is not None else None
         took = f" ({theme.duration(entry.logged_at - start)})" if start is not None else ""
-        return f"Done{took}" + (f": {entry.text}" if entry.text else "")
+        count = focuses.get(entry.task_id, 0) if entry.task_id is not None else 0
+        focused = f", {theme.TOMATO_EMOJI} {theme.plural(count, 'focus', 'focuses')}" if count else ""
+        return f"Done{took}{focused}" + (f": {entry.text}" if entry.text else "")
     return entry.text or theme.KIND_LABEL[entry.kind]

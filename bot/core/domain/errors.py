@@ -58,5 +58,9 @@ class TaskAlreadyRunning(DomainError):
         self.title = title
 
 
+class InvalidPomodoroSettings(DomainError):
+    """The focus or break length is not one the bot offers."""
+
+
 class CannotUndoTask(DomainError):
     """The task has moved on: its start can't be undone once it has logs, nor its end once another task runs."""

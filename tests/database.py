@@ -11,6 +11,7 @@ from pathlib import Path
 from bot.adapters.driven.sqlalchemy.achievement_repository import SqlAlchemyAchievementRepository
 from bot.adapters.driven.sqlalchemy.database import Database, to_column
 from bot.adapters.driven.sqlalchemy.entry_repository import SqlAlchemyEntryRepository
+from bot.adapters.driven.sqlalchemy.pomodoro_repository import SqlAlchemyPomodoroRepository
 from bot.adapters.driven.sqlalchemy.models import TaskRow
 from bot.adapters.driven.sqlalchemy.profile_repository import SqlAlchemyProfileRepository
 from bot.adapters.driven.sqlalchemy.task_repository import SqlAlchemyTaskRepository
@@ -37,6 +38,7 @@ class Adapters:
         self.profiles = SqlAlchemyProfileRepository(database.sessions)
         self.achievements = SqlAlchemyAchievementRepository(database.sessions)
         self.tasks = SqlAlchemyTaskRepository(database.sessions)
+        self.pomodoros = SqlAlchemyPomodoroRepository(database.sessions)
         self.reader = reader
 
     async def add_entry(self, entry: NewEntry) -> int:

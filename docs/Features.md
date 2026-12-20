@@ -12,7 +12,7 @@
 
 ## The idea in one paragraph
 
-Interstitial journaling means writing a few lines every time you switch tasks: what you just did, how you feel, and the very first step of what's next, each entry with its time. The bot makes that take seconds inside Discord. It asks for the task first, and every log is recorded under the task it was written in; when a task ends, the bot asks whether to start another. Every entry answers with a private **receipt** that makes time visible ("42 min since your last entry") and rewards the habit (XP, levels, a forgiving streak, badges). The journal is private: only its author sees it, unless they share an entry.
+Interstitial journaling means writing a few lines every time you switch tasks: what you just did, how you feel, and the very first step of what's next, each entry with its time. The bot makes that take seconds inside Discord. It asks for the task first, and every log is recorded under the task it was written in; when a task ends, the bot asks whether to start another. Every entry answers with a private **receipt** that makes time visible ("42 min since your last entry") and rewards the habit (XP, levels, a forgiving streak, badges). Members who want it get a visual **pomodoro timer** inside their task: a focus, a break, a ping at each switch, and the journal asks what each focus got done. The journal is private: only its author sees it, unless they share an entry.
 
 ## How each feature is built
 
@@ -22,13 +22,15 @@ Interstitial journaling means writing a few lines every time you switch tasks: w
 - **`/start`** opens a session with the journal's first screen, for the member alone: the card's text and its eight buttons, opening with where they are:
   - the task they're on and for how long: "You're on **Write the report** · 25 min in";
   - if the latest thing they logged in it was a break or a drift, that too: "On a break · 12 min so far", or "You drifted 3 min ago", pointing to **Log a moment** for when they're back;
-  - the task's moments, breaks and drifts so far, zeros included: "So far: 📝 2 moments · ☕ 1 break · 🌀 0 drifts";
+  - its pomodoro timer, if one runs: "🍅 **Focus 2 of 4** · ends 10:25 (in 14 minutes)";
+  - the task's moments, breaks and drifts so far, zeros included, and its completed focuses once there are some: "So far: 📝 2 moments · ☕ 1 break · 🌀 0 drifts · 🍅 1 focus";
   - or "Ready when you are" when no task runs.
 - **Start a task** (on the card or that screen) opens a form:
   1. **What's the task?** (1 to 200 characters, one line). The form offers what the member said was next when they last ended a task or wrapped up the day.
   2. **Or pick a recent task**: a menu of their last 20 tasks, each name once, newest first, so a task they do often takes a tap instead of typing. Picking one replaces what's typed in the box. A switch doesn't offer the task it ends. With no tasks yet, the menu isn't shown, and the box is needed.
   3. **Tiny first step** (optional, up to 200 characters, one line): "Starting is the hard part: make it so small it's almost silly."
   4. **How do you feel?** (optional).
+  5. **🍅 Focus with a pomodoro timer**, ticked, only when the member turned the timer on (feature 10). Untick it to skip the timer this time.
 - **One task at a time, and starting always asks the name.** **Start a task** during a task opens the same form, titled "Switch to a new task", which says what it ends: "Starting it ends Write the report, 47 min in." Sending it ends the running task (with an empty end, as if **End task** were sent blank) and starts the new one, at the same moment.
 - **A switch is one step.** Its receipt says which task ended and how long it took, in place of the time since the last entry, and its XP and badges include the end's ("+25 XP (Task done +15)"). **Undo** on it takes back the whole switch: the new task goes, and the old one runs again.
 - If another task started after the form opened (in another window, say), sending the form leaves that task running and says so, with **Start a task** and **End task**.
@@ -122,12 +124,13 @@ After every entry the member sees a private card with:
 | Moment | 10 | Feeling picked | +3 |
 | Break | 4 | First entry of the day | +10 |
 | Drift | 6 | Back after 3 or more days away | +20 |
-| Task ended | 15 | | |
+| Task ended | 15 | A moment or a task's end after a completed pomodoro focus | +5 |
 | Wrap-up | 20 | | |
 | Reflection | 30 | | |
 
 - The same kind of entry again within 60 seconds earns 1 XP, so mashing a button doesn't pay, while a break followed at once by "I'm back" earns its full XP. Ending a task within 60 seconds of starting it earns 1 XP too.
 - A task's start and end count as entries for the badges and the streak, and a first step counts as a next step.
+- **The focus bonus** goes to the first moment or end logged after a pomodoro focus ran its full length (or its time is up): the receipt says "🍅 after a focus +5". A focus stopped early earns none, and neither does a moment logged during a focus.
 - **Levels**: level 1 needs 100 XP, and each level 50 more than the one before. Fifteen titles, from Fresh Page 📄 through Time Spotter ⏱️ and Galaxy Brain 🌌 to Legend of the Gaps 👑; past 15, the last title is numbered.
 - **The streak** counts the days with at least one entry, in the member's own calendar. **One missed day never breaks it**; two missed days in a row end it. When yesterday was missed, the bot says so kindly: "log today and the streak lives on". The best streak is kept.
 - **19 badges**, each with XP: First Page, First Step, Day Closer (first wrap-up), Mirror, Mirror (first reflection), Getting the Hang (10 entries), Habit Builder (50), Centurion (100), Chronicler (500), Step Master (25 next steps), Warming Up (3-day streak), One Week Wonder (7), Monthly Momentum (30), Unstoppable (100), Full Spectrum (8 entries in a day), Full Circle (a wrap-up after 4 or more entries that day), Early Bird (an entry from 4 to 7 AM), Night Owl (11 PM to 4 AM), Drift Catcher (10 drifts) and Comeback Kid (back after 3 or more days).
@@ -142,24 +145,38 @@ Off by default. In **Settings > Nudges**, a member picks how often (every 15, 30
 - It is posted **in the journal channel where they turned nudges on**, because the bot works only in the journal channels. It mentions only them (so Discord notifies them), says nothing about their journal, and deletes itself after 20 minutes. Its buttons, **Log a moment**, **On a break** and **Snooze 1h**, work only for that member, and remove the nudge once used.
 - **Unanswered nudges back off**: after one goes unanswered the wait doubles, after two it triples, and stays there until they log again. Logging anything resets it.
 - **Pause 2h** on the settings card snoozes them too.
-- A nudge is skipped if the member can no longer see the channel, or if the channel was taken out of `JOURNAL_CHANNEL_IDS`.
+- A nudge is skipped if the member can no longer see the channel, or if the channel was taken out of `JOURNAL_CHANNEL_IDS`, and **while their pomodoro timer runs**: they are focusing or resting, and the timer pings them itself.
 
-### 10. Settings, export and erase
+### 10. The pomodoro timer
+
+A visual timer for working in short sprints: a focus (25 minutes by default), then a short break, and a long break after every fourth focus. It lives inside the journal, so every switch it makes is a moment the journal can catch.
+
+- **It is a choice.** Off by default. **Settings › 🍅 Pomodoro** turns it on, with radio buttons for the lengths: focus 15, 20, 25, 30, 45 or 50 minutes; short break 3, 5 or 10; long break 10, 15, 20 or 30. When it is on, the start form has **🍅 Focus with a pomodoro timer**, ticked, so each task can have it or not. **`/focus`** starts one any time (with the member's lengths, or the classic 25/5/15 if they never set them); with no task running, it opens the start form with the box ticked.
+- **A timer belongs to a task**, and one runs at a time. Ending the task, switching to another, or tapping **Break** stops a focus (a break the member takes is a break). A moment or a drift leaves it running: noting a stray thought is how a focus survives it.
+- **The timer card** is private: the phase ("🍅 Focus 2 of 4", "☕ Short break", "🌴 Long break"), the task, a progress bar (`▰▰▰▰▱▱▱▱▱▱` **10 of 25 min**), the time left and the end time, which Discord counts down by itself, and the round in tomatoes: 🍅 for each focus done, 🌱 for the one growing, ⚪ for those to come. A tip in the footer ("Phone face down?", "Stand up, stretch"). Its buttons: **Refresh** and **Stop timer** (during a break, also **Skip break: focus 3**), then **Log a moment**, **I drifted** (during a focus) and **End task**. The bot redraws the card as the timer runs for as long as Discord allows (15 minutes after the click that showed it); **Refresh** redraws it any time.
+- **Receipts show it.** During a task, a receipt says "🍅 **Focus 1 of 4** · ends 10:25 (in 25 minutes)" and has a **Timer** button; with the timer on and none running, a **Focus** button starts one.
+- **When a focus ends**, its break starts on its own, from the moment the focus ended, and the bot pings the member **in the channel where the timer started**: "🍅 **Focus 2 done!** You've earned a break, until 10:30. What did it get done? One line keeps the thread." **Log a moment** opens the log form titled "🍅 Focus 2 done!", for a bonus (feature 8). **End task** is there too.
+- **When a break ends**, the ping says "☕ **Break's over!** Ready for focus 3?", with **Start focus 3**. **The next focus never starts on its own**: a tap, never a surprise.
+- Like a nudge, a ping mentions only the member, never names the task (the journal is private), works only for them, deletes itself once answered or after 30 minutes, and goes only where they can still see the channel. A timer found more than 10 minutes after it ended (the bot was offline) closes quietly: no ping, and no break after it.
+- **Focuses count.** A focus that ran its full length counts on its task (the end's receipt, a switch's receipt, `/start`), in `/progress` ("🍅 12 focuses") and in the export ("Done (1h 05m), 🍅 2 focuses"). A focus stopped early counts nowhere, and the card says so kindly: "It ran 12 min, and every minute of focus counts."
+
+### 11. Settings, export and erase
 
 `/settings` (or **Settings** on the card) shows:
 
 - **Timezone**: not set means UTC. Members type it the way they say it: a city (`Kolkata`, `New York`), an abbreviation (`PST`, `IST`), an IANA name (`Asia/Kolkata`) or an offset (`UTC+5:30`). The card shows the time it gives, to check. Each entry keeps the calendar day and offset it was logged with, so changing the timezone later doesn't move old entries.
 - **Gentle nudges**: as above.
-- **Export** (or `/export`): the whole journal as a Markdown file, one section per day, at the member's clock times, each task's logs nested under its start.
-- **Erase...**: asks first, offering Export; then deletes every task, entry, badge and setting the bot keeps about the member.
+- **Pomodoro timer**: on or off, and its lengths, as above.
+- **Export** (or `/export`): the whole journal as a Markdown file, one section per day, at the member's clock times, each task's logs nested under its start, and each end with its completed focuses.
+- **Erase...**: asks first, offering Export; then deletes every task, entry, badge, timer and setting the bot keeps about the member.
 
-### 11. Channels
+### 12. Channels
 
 - The bot works **only in the journal channels**, the text channels listed in `.env` (`JOURNAL_CHANNEL_IDS`). Every command and button checks it first; elsewhere it answers, privately, with the list of journal channels. A thread counts as its channel. The channels can be in several servers.
 - **Each member has one journal**, whichever journal channel they log in. An entry remembers its channel and server.
 - A member must be able to see a journal channel to log there. The core checks this with Discord on every entry, so an old button stops working for a member who lost access.
 
-### 12. When members write in the channel
+### 13. When members write in the channel
 
 The bot can't make ordinary messages private, so when a member writes in a journal channel it replies, once a day per member and channel: "psst: messages here are public. To keep it in your private journal, tap Log a moment, or use /log." The reply doesn't ping and deletes itself after 2 minutes. Once nobody has posted for 10 seconds, the card moves back below the new messages.
 
@@ -169,13 +186,14 @@ The bot can't make ordinary messages private, so when a member writes in a journ
 |---|---|
 | Starting is hard | One button on the newest message; starting a task needs only its name, offered from what they said was next; the first step is "so small it's almost silly". |
 | Losing the thread | One task at a time, named on every receipt and form ("On Write the report · 25 min in"); ending it asks "Start another task?", so there's always a next thing, or a kind "No rush". |
-| Time blindness | Every receipt says how long since the last entry; breaks are timed; the day view shows the gaps; the week finds the typical gap. |
+| Time blindness | Every receipt says how long since the last entry; breaks are timed; the day view shows the gaps; the week finds the typical gap; an optional pomodoro timer makes the time left visible, as a bar and tomatoes. |
 | Working memory | The form reminds you of the step you planned, and how long your break lasted. |
 | Distraction | "I drifted" opens "I'm back on track": noticing is coming back, and a win (more XP than a break, a badge). What pulled them away and the step back are optional. |
 | Shame and all-or-nothing thinking | Streaks forgive a missed day; coming back earns a bonus and a badge; empty days say "and that's completely okay"; patterns are observations, never grades; no leaderboards. |
 | Few choices up front | Start and End on top, three logging buttons below; everything else is one row below, or one tap away. |
 | Novelty and dopamine | Immediate XP, varied encouragements, level titles, surprise badges, "Almost there" goals. |
-| Remembering to do it | Optional nudges, within chosen hours, that back off when ignored and snooze. |
+| Remembering to do it | Optional nudges, within chosen hours, that back off when ignored and snooze; the pomodoro timer pings at each switch and asks what the focus got done. |
+| Hyperfocus and forgotten breaks | The pomodoro break starts on its own when a focus ends; the next focus waits for a tap. |
 | Overwhelm | Short limits (a line is plenty), one card at a time, every reply private. |
 
 ## Choices made without asking (please confirm)
@@ -210,6 +228,18 @@ On tasks:
 - **Tasks never end by themselves**, even overnight. Alternative: end a task after some hours, or at the end of the day.
 - **Undo** removes a task with its start only while nothing else was logged in it, and an end's undo reopens its task only if no other task is running. Undoing a switch's start reopens the task it ended.
 - **XP for tasks**: 10 for a start and 15 for an end (1 if it ends within 60 seconds), with the usual bonuses.
+
+On the pomodoro timer:
+
+- **Off by default, and a choice per task.** Turned on, it is offered ticked on every start form; `/focus` works either way. Alternative: always on, or never offered on the form.
+- **Lengths offered**: focus 15, 20, 25, 30, 45 or 50 minutes; short break 3, 5 or 10; long break 10, 15, 20 or 30, after every fourth focus. The defaults are the classic 25/5/15. Alternative: free typing of any length.
+- **The round of four is counted per task**: a switch starts again at focus 1. Alternative: count focuses across tasks, through the day.
+- **A break starts on its own; a focus never does.** Alternative: a continuous cycle, or nothing automatic.
+- **Pings go to the channel where the timer started**, mentioning the member, never naming the task, deleted after 30 minutes. Alternative: direct messages.
+- **Tapping Break stops a focus**; a moment or a drift doesn't. Alternative: pause the focus during a break and resume it after.
+- **No nudges while a timer runs.**
+- **A focus that ran its full length counts**, and the first moment or end after it earns +5 XP. Stopped focuses count nowhere. Alternative: XP for the focus itself, or a pomodoro badge (it would need the database reset, since the badges' list is fixed in the table).
+- **The card redraws itself for 14 minutes** after each click (Discord lets a bot edit a private message for 15), then by its Refresh button. Alternative: a public timer message in the channel, editable without limit but seen by everyone.
 
 ## Open questions
 

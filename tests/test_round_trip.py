@@ -42,6 +42,7 @@ def scenario(tmp_path, steps):
             profiles=a.profiles,
             achievements=a.achievements,
             tasks=a.tasks,
+            pomodoros=a.pomodoros,
             reader=a.reader,
             clock=clock,
             journal_channel_ids=JOURNAL_CHANNEL_IDS,

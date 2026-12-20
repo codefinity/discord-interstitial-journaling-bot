@@ -14,6 +14,7 @@ from bot.core.domain.errors import (
     EntryNotFound,
     InvalidNextStep,
     InvalidNudgeSettings,
+    InvalidPomodoroSettings,
     InvalidTaskTitle,
     InvalidText,
     NoTaskRunning,
@@ -57,6 +58,8 @@ def explain(error: DomainError) -> str:
             )
         case InvalidNudgeSettings():
             return "Those nudge settings aren't ones I offer. Please pick them from the menus."
+        case InvalidPomodoroSettings():
+            return "Those focus and break lengths aren't ones I offer. Please pick them in the form."
         case InvalidTaskTitle():
             return (
                 f"Give your task a name, in one line (up to {TITLE_MAX_LENGTH} characters), or pick a recent "

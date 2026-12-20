@@ -22,6 +22,7 @@ from pathlib import Path
 from bot.adapters.driven.sqlalchemy.achievement_repository import SqlAlchemyAchievementRepository
 from bot.adapters.driven.sqlalchemy.database import Database
 from bot.adapters.driven.sqlalchemy.entry_repository import SqlAlchemyEntryRepository
+from bot.adapters.driven.sqlalchemy.pomodoro_repository import SqlAlchemyPomodoroRepository
 from bot.adapters.driven.sqlalchemy.profile_repository import SqlAlchemyProfileRepository
 from bot.adapters.driven.sqlalchemy.task_repository import SqlAlchemyTaskRepository
 from bot.core.domain.entry import EntryKind, Mood
@@ -148,6 +149,7 @@ async def seed(
             profiles=profiles,
             achievements=SqlAlchemyAchievementRepository(database.sessions),
             tasks=SqlAlchemyTaskRepository(database.sessions),
+            pomodoros=SqlAlchemyPomodoroRepository(database.sessions),
             clock=clock,
             journal_channel_ids=frozenset({channel_id}),
         )
