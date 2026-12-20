@@ -4,13 +4,16 @@ import asyncio
 import sqlite3
 from collections.abc import Awaitable, Callable
 from contextlib import closing
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 
 from bot.adapters.driven.sqlalchemy.achievement_repository import SqlAlchemyAchievementRepository
-from bot.adapters.driven.sqlalchemy.database import Database
+from bot.adapters.driven.sqlalchemy.database import Database, to_column
 from bot.adapters.driven.sqlalchemy.entry_repository import SqlAlchemyEntryRepository
+from bot.adapters.driven.sqlalchemy.models import TaskRow
 from bot.adapters.driven.sqlalchemy.profile_repository import SqlAlchemyProfileRepository
+from bot.adapters.driven.sqlalchemy.task_repository import SqlAlchemyTaskRepository
 from bot.adapters.driven.sqlite.journal_reader import SqliteJournalReader
 from bot.core.domain.entry import EntryKind, Mood, NewEntry
 from bot.core.domain.rewards import Bonus
@@ -33,7 +36,26 @@ class Adapters:
         self.entries = SqlAlchemyEntryRepository(database.sessions)
         self.profiles = SqlAlchemyProfileRepository(database.sessions)
         self.achievements = SqlAlchemyAchievementRepository(database.sessions)
+        self.tasks = SqlAlchemyTaskRepository(database.sessions)
         self.reader = reader
+
+    async def add_entry(self, entry: NewEntry) -> int:
+        """Add the entry; a moment, a break or a drift goes in the member's running task, or a new one if none runs."""
+        if entry.task_id is None and entry.kind.in_task:
+            entry = replace(entry, task_id=await self.running_task_id(entry.user_id, at=entry.logged_at))
+        return await self.entries.add(entry)
+
+    async def running_task_id(self, user_id: int = MEMBER_ID, *, at: datetime = MORNING, title: str = "Write the report") -> int:
+        """The member's running task, or a new one (a bare row, with no start entry). Creates their profile."""
+        running = await self.tasks.running(user_id)
+        if running is not None:
+            return running.task_id
+        await self.profiles.get_or_create(user_id)
+        async with self.database.sessions.begin() as session:
+            row = TaskRow(user_id=user_id, guild_id=GUILD_ID, channel_id=CHANNEL_ID, title=title, started_at=to_column(at))
+            session.add(row)
+            await session.flush()
+            return row.id
 
 
 def with_adapters[T](path: Path, steps: Callable[[Adapters], Awaitable[T]]) -> T:
@@ -66,6 +88,7 @@ def new_entry(
     offset_minutes: int = 0,
     xp: int = 10,
     bonuses: tuple[Bonus, ...] = (),
+    task_id: int | None = None,
 ) -> NewEntry:
     return NewEntry(
         user_id=user_id,
@@ -80,6 +103,7 @@ def new_entry(
         utc_offset_minutes=offset_minutes,
         xp=xp,
         bonuses=bonuses,
+        task_id=task_id,
     )
 
 

@@ -16,20 +16,7 @@ class SqlAlchemyEntryRepository(EntryRepository):
         self._sessions = sessions
 
     async def add(self, entry: NewEntry) -> int:
-        row = EntryRow(
-            user_id=entry.user_id,
-            guild_id=entry.guild_id,
-            channel_id=entry.channel_id,
-            kind=entry.kind.value,
-            text=entry.text,
-            next_step=entry.next_step,
-            mood=int(entry.mood) if entry.mood is not None else None,
-            logged_at=to_column(entry.logged_at),
-            local_day=entry.local_day,
-            utc_offset_minutes=entry.utc_offset_minutes,
-            xp=entry.xp,
-            bonuses=",".join(bonus.value for bonus in entry.bonuses),
-        )
+        row = entry_row(entry)
         async with self._sessions.begin() as session:
             session.add(row)
             await session.flush()  # assigns the ID
@@ -85,6 +72,25 @@ class SqlAlchemyEntryRepository(EntryRepository):
         )
 
 
+def entry_row(entry: NewEntry) -> EntryRow:
+    """The row for a new entry. The task repository uses it too, to save a task's start and end."""
+    return EntryRow(
+        user_id=entry.user_id,
+        guild_id=entry.guild_id,
+        channel_id=entry.channel_id,
+        kind=entry.kind.value,
+        text=entry.text,
+        next_step=entry.next_step,
+        mood=int(entry.mood) if entry.mood is not None else None,
+        logged_at=to_column(entry.logged_at),
+        local_day=entry.local_day,
+        utc_offset_minutes=entry.utc_offset_minutes,
+        xp=entry.xp,
+        bonuses=",".join(bonus.value for bonus in entry.bonuses),
+        task_id=entry.task_id,
+    )
+
+
 def _to_entry(row: EntryRow) -> Entry:
     return Entry(
         entry_id=row.id,
@@ -95,4 +101,5 @@ def _to_entry(row: EntryRow) -> Entry:
         mood=Mood(row.mood) if row.mood is not None else None,
         logged_at=from_column(row.logged_at),
         local_day=row.local_day,
+        task_id=row.task_id,
     )

@@ -3,12 +3,17 @@
 import asyncio
 from datetime import date, timedelta
 
+import pytest
+
 from bot.core.domain.achievements import Achievement
 from bot.core.domain.entry import EntryKind, Mood
 from bot.core.ports.driving.commands.journaling import LogEntryRequest
 from bot.core.ports.driving.commands.settings import SetTimezoneRequest
 from bot.core.ports.driving.queries.review import ExportJournalRequest, GetProgressRequest, GetWeekRequest
 from tests.fakes import CHANNEL_ID, MEMBER_ID, OTHER_MEMBER_ID, START, put_entry
+
+# Moments, breaks and drifts are logged in a running task.
+pytestmark = pytest.mark.usefixtures("on_task")
 
 TODAY = START.date()
 

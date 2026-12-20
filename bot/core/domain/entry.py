@@ -1,9 +1,12 @@
-"""The journal entry: one short, timestamped note written between two tasks.
+"""The journal entry: one short, timestamped note, logged within a task or at the end of a day or week.
 
 Interstitial journaling (Tony Stubblebine, 2017) asks for a few lines at every
 switch: what you just did, how you feel, and the first, literal action of what
 comes next. Entries are short on purpose: the habit survives only if writing
 one takes seconds, so the limits here are far below Discord's.
+
+Every entry but a wrap-up or a reflection belongs to a task (task.py): its
+start, the moments, breaks and drifts logged while it runs, and its end.
 """
 
 from __future__ import annotations
@@ -35,11 +38,25 @@ class EntryKind(StrEnum):
     """The closing note of their day, with tomorrow's first step."""
     REFLECT = "reflect"
     """A weekly look back: what went well (plus), what didn't (minus), what to try next."""
+    START = "start"
+    """They started a task: its name is on the task, with their tiny first step here."""
+    END = "end"
+    """They ended their task: what got done, how they feel, and what's next."""
 
     @property
     def needs_text(self) -> bool:
-        """Whether an entry of this kind must say something. Breaks and drifts are one tap."""
+        """Whether an entry of this kind must say something. Breaks, drifts, starts and ends may be one tap."""
         return self in (EntryKind.NOTE, EntryKind.WRAP, EntryKind.REFLECT)
+
+    @property
+    def in_task(self) -> bool:
+        """Whether an entry of this kind belongs to a task. Wrap-ups and reflections look back over a day or a week."""
+        return self not in (EntryKind.WRAP, EntryKind.REFLECT)
+
+    @property
+    def logged_while_working(self) -> bool:
+        """A moment, a break or a drift: what is logged while a task runs, with LogEntry."""
+        return self in (EntryKind.NOTE, EntryKind.BREAK, EntryKind.DRIFT)
 
 
 class Mood(IntEnum):
@@ -71,6 +88,8 @@ class NewEntry:
     """The member's offset from UTC when they logged it, so their local time can be shown later."""
     xp: int
     bonuses: tuple[Bonus, ...]
+    task_id: int | None = None
+    """The task it belongs to; None for a wrap-up or a reflection. A task's start gets its task's ID when saved."""
 
 
 @dataclass(frozen=True)
@@ -85,6 +104,7 @@ class Entry:
     mood: Mood | None
     logged_at: datetime  # UTC
     local_day: date
+    task_id: int | None = None
 
 
 def clean_text(raw: str | None, *, required: bool) -> str | None:

@@ -29,6 +29,7 @@ class ProgressCard:
     active_days: int
     first_day: date | None
     """The day of their first entry, or None if they have none."""
+    tasks_done: int = 0
 
 
 @dataclass(frozen=True)
@@ -56,6 +57,7 @@ class WeekView:
     typical_gap_minutes: int | None
     """The median time between two entries of the same day, or None without two such entries."""
     progress: Progress
+    tasks_done: int = 0
 
 
 @dataclass(frozen=True)

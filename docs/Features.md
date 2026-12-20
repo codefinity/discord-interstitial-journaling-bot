@@ -12,73 +12,131 @@
 
 ## The idea in one paragraph
 
-Interstitial journaling means writing a few lines every time you switch tasks: what you just did, how you feel, and the very first step of what's next, each entry with its time. The bot makes that take seconds inside Discord. Every entry answers with a private **receipt** that makes time visible ("42 min since your last entry") and rewards the habit (XP, levels, a forgiving streak, badges). The journal is private: only its author sees it, unless they share an entry.
+Interstitial journaling means writing a few lines every time you switch tasks: what you just did, how you feel, and the very first step of what's next, each entry with its time. The bot makes that take seconds inside Discord. It asks for the task first, and every log is recorded under the task it was written in; when a task ends, the bot asks whether to start another. Every entry answers with a private **receipt** that makes time visible ("42 min since your last entry") and rewards the habit (XP, levels, a forgiving streak, badges). The journal is private: only its author sees it, unless they share an entry.
 
 ## How each feature is built
 
-### 1. Logging a moment
+### 1. Tasks
 
-- Each journal channel has a **card** from the bot, kept as the channel's newest message: "Between tasks? Take 30 seconds.", with the three questions and six buttons: **Log a moment**, **Break**, **I drifted**, then **My day**, **Progress** and **Settings**.
-- **Log a moment** opens a small form with three boxes. Only the first is needed:
+- **Every log belongs to a task.** A task is what the member is working on now, and the parent of every moment, break and drift logged while it runs. Its start and its end are entries too, so the day reads: started, the moments, done.
+- **`/start`** opens a session with the journal's first screen, for the member alone: the card's text and its eight buttons, opening with where they are:
+  - the task they're on and for how long: "You're on **Write the report** · 25 min in";
+  - if the latest thing they logged in it was a break or a drift, that too: "On a break · 12 min so far", or "You drifted 3 min ago", pointing to **Log a moment** for when they're back;
+  - the task's moments, breaks and drifts so far, zeros included: "So far: 📝 2 moments · ☕ 1 break · 🌀 0 drifts";
+  - or "Ready when you are" when no task runs.
+- **Start a task** (on the card or that screen) opens a form:
+  1. **What's the task?** (1 to 200 characters, one line). The form offers what the member said was next when they last ended a task or wrapped up the day.
+  2. **Or pick a recent task**: a menu of their last 20 tasks, each name once, newest first, so a task they do often takes a tap instead of typing. Picking one replaces what's typed in the box. A switch doesn't offer the task it ends. With no tasks yet, the menu isn't shown, and the box is needed.
+  3. **Tiny first step** (optional, up to 200 characters, one line): "Starting is the hard part: make it so small it's almost silly."
+  4. **How do you feel?** (optional).
+- **One task at a time, and starting always asks the name.** **Start a task** during a task opens the same form, titled "Switch to a new task", which says what it ends: "Starting it ends Write the report, 47 min in." Sending it ends the running task (with an empty end, as if **End task** were sent blank) and starts the new one, at the same moment.
+- **A switch is one step.** Its receipt says which task ended and how long it took, in place of the time since the last entry, and its XP and badges include the end's ("+25 XP (Task done +15)"). **Undo** on it takes back the whole switch: the new task goes, and the old one runs again.
+- If another task started after the form opened (in another window, say), sending the form leaves that task running and says so, with **Start a task** and **End task**.
+- **The bot asks for the task first.** With no task running:
+  - **Log a moment** and **I drifted** open the start form, titled "First, what's your task?".
+  - **Break** says the pause is the member's own, so there is nothing to log, and offers **Start a task**.
+  - `/log`, `/break` and `/drift` without text do the same as their buttons. With text, they say no task is running, with a **Start a task** button.
+- **End task** (on the card, on a receipt, or `/end`) opens a form titled with the task ("Done: Write the report"), which says how long the member has been on it. Its three boxes are **What got done?**, **What's next?** and the feeling, all optional. **`/end done:Drafted the intro next:Reply to Sam`** ends it at once.
+- **Then the bot asks: "Start another task?"** The end's receipt names the task, how long it took and what was logged in it (moments, breaks, drifts). It has two buttons:
+  - **Start another task** opens the start form, which offers what's next as the task.
+  - **Not now** answers "No rush. **Start a task** is on the journal card whenever you're ready."
+- **Tasks never end by themselves.** One left running at night is still running in the morning, and the day view shows it as started earlier.
+- **A wrap-up and a reflection belong to no task:** they look back over a day or a week.
+
+### 2. Logging a moment
+
+- Each journal channel has a **card** from the bot, kept as the channel's newest message: "What are you working on?", with eight buttons in three rows: **Start a task** and **End task**; **Log a moment**, **Break** and **I drifted**; **My day**, **Progress** and **Settings**.
+- **Log a moment** (during a task) opens a small form with three boxes. Only the first is needed:
   1. **What did you just do?** (1 to 1000 characters, line breaks allowed)
   2. **What's next? Your tiny first step** (optional, up to 200 characters, one line): "So small it's almost silly: open the doc."
-  3. **How do you feel?** (optional): a menu of five feelings, from Great to Drained, one tap.
-- **The form picks up where you left off.** Its title and hints change: "First check-in today", "Welcome back from your break" (with how long it lasted), "Back on track" after a drift. The first box shows the step planned last time: "You planned: open the slides".
+  3. **How do you feel?** (optional): five radio buttons, from 🤩 Great to 😩 Drained, all in view, one tap. Every form that asks how they feel (start, end, moment, wrap-up) uses them. Discord allows no ordinary buttons in a form; radio buttons are its one-tap choice.
+- **The form picks up where you left off.** Its title and hints change:
+  - "First check-in today".
+  - "Welcome back from your break", with how long it lasted.
+  - Otherwise, the task and how long the member has been on it: "On Write the report · 25 min in."
+
+  The first box shows the step planned last time: "You planned: open the slides".
 - **`/log`** opens the same form. **`/log did:Sent the invoice next:open the pricing email`** logs at once, without the form.
 - Every reply is **ephemeral**: only the member sees it.
 
-### 2. One-tap Break and Drift
+### 3. Break and Drift
 
 - **Break** (or `/break`) logs a break in one tap, no typing. The receipt has an **I'm back** button, and the next entry says how long the break lasted.
-- **I drifted** (or `/drift`) logs that the member noticed they got distracted. Noticing is the skill, so a drift earns more XP than a break, has its own badge, and its receipt has an **I'm back on track** button.
-- Both take an optional note when used as commands: `/break note:walk`.
+- **I drifted** (or `/drift`) is for when the member notices they got distracted. Noticing is coming back, so it opens a short form titled "🎯 I'm back on track": **What pulled you away?** and **Your tiny step back** (both optional, the step showing the one they planned), and how they feel. Sending it logs the drift; its receipt says "Drift caught: back on track!". Discord names a form's button **Submit** and doesn't let bots rename it, so the title carries "I'm back on track". Noticing is the skill, so a drift earns more XP than a break and has its own badge.
+- Both take an optional note when used as commands: `/break note:walk`, `/drift note:email`. With a note, they log at once, without the form.
+- Both are logged in the running task (see feature 1 for what happens with none).
 
-### 3. The receipt
+### 4. The receipt
 
 After every entry the member sees a private card with:
 
-- the time of the entry and **the time since the last one**: "42 min since your last entry", "Your break lasted 18 min", "Back on track after 7 min", "First entry of the day", or "Welcome back! It's been 4 days, and one line is all it takes. No catching up needed.";
+- the time of the entry and **the time since the last one**: "42 min since your last entry", "Your break lasted 18 min", "First entry of the day", or "Welcome back! It's been 4 days, and one line is all it takes. No catching up needed.";
+- **its task**: the task's name on a start (and after a switch, the task it ended: "Done: Write the report · 47 min"); on an end, how long it took and what was logged in it; otherwise how far in ("Write the report · 1h in");
 - what they wrote, the next step ("That's your only job now."), and the feeling;
 - **the XP it earned**, with each bonus named, their **level** with a progress bar, and **the streak** with the day's count;
 - **LEVEL UP!** and **Badge unlocked!** when they happen, in gold;
 - on the first entry ever, three lines on how the method works; until the timezone is set, a hint to set it;
 - a short, varied encouragement in the footer;
-- buttons: **My day**, **Share** (if the entry has text), **Undo**, and **Set timezone** until it is set.
+- a first row of what to do next:
+  - after a start: **Log a moment**, **Break**, **I drifted** and **End task**;
+  - after a break: **I'm back** and **End task**;
+  - after a moment (from **Log a moment** or **I'm back**) or a drift: **Log a moment**, **Break**, **I drifted** and **End task**;
+  - after an end: **Start another task** and **Not now**;
+- then **My day**, **Share** (if the entry has text, or is a task's start or end), **Undo**, and **Set timezone** until it is set.
 
-**Undo** deletes the entry (a mis-tap shouldn't stay). **Share** posts the entry in the channel for everyone, with the member's name: some people work better in company (body doubling). Sharing is per entry, and only by the author.
+**Undo** deletes the entry (a mis-tap shouldn't stay):
 
-### 4. My day
+- Undoing a task's start also removes the task, but only while nothing else has been logged in it; otherwise the bot says to end the task instead. Undoing a switch's start also makes the task it ended run again.
+- Undoing a task's end reopens the task, unless another task has started since.
 
-**My day** (or `/today`) shows the day as a timeline: each entry's time (in each viewer's own clock), its kind and text, the next step, and the gap since the entry before; gaps of 90 minutes or more get an hourglass. "At a glance" counts the entries, breaks and drifts, the span of the day and the moods. **◀** and **▶** browse earlier days (not past today). A long day keeps the newest entries and says how many earlier lines `/export` has.
+**Share** posts the entry in the channel for everyone, with the member's name: some people work better in company (body doubling). A start is shared as "Starting: **Write the report**", an end as "Done: **Write the report**". Sharing is per entry, and only by the author.
 
-### 5. Wrapping up the day
+### 5. My day
+
+**My day** (or `/today`) shows the day as a timeline:
+
+- **Each line** has the entry's time (in each viewer's own clock), its kind and text, the next step, and the gap since the entry before. Gaps of 90 minutes or more get an hourglass.
+- **Tasks:**
+  - Each task's start shows its name in bold.
+  - The logs inside a task are indented under it.
+  - Its end says how long it took: "Done (1h 5m): Drafted the intro".
+  - A task carried over from an earlier day gets a heading, "*(started earlier)*".
+- **"At a glance"** counts the entries, tasks done, breaks and drifts, the span of the day and the moods. A task still running today is shown as **On it now**.
+- **Buttons:** **Log a moment** and **End task** while a task runs, **Start a task** otherwise, and **Wrap up my day** on today.
+- **◀** and **▶** browse earlier days (not past today).
+- **A long day** keeps the newest entries and says how many earlier lines `/export` has.
+
+### 6. Wrapping up the day
 
 **Wrap up my day** (on the day view, or `/wrap`) asks "How did today go?" (wins count, even tiny ones), **tomorrow's very first step** ("Decide it now, and tomorrow starts itself"), and the feeling. Tomorrow's first form then shows that step.
 
-### 6. The weekly review
+### 7. The weekly review
 
-`/week` shows the last 7 days as bars, with each day's average mood, and the patterns, stated as observations, never grades: how many entries, the hour they log most, the typical gap between entries (nights don't count), drifts caught, next steps planned, breaks taken (and a gentle note if 10 or more entries and no breaks). A long typical gap suggests nudges. **Reflect (2 min)** opens Plus, Minus, Next: what went well (needed), what didn't, and one thing to try next week. The reflection is saved as an entry.
+`/week` shows the last 7 days as bars, with each day's average mood, and the patterns, stated as observations, never grades: how many entries and tasks done, the hour they log most, the typical gap between entries (nights don't count), drifts caught, next steps planned, breaks taken (and a gentle note if 10 or more entries and no breaks). A long typical gap suggests nudges. **Reflect (2 min)** opens Plus, Minus, Next: what went well (needed), what didn't, and one thing to try next week. The reflection is saved as an entry.
 
-### 7. XP, levels, streaks and badges
+### 8. XP, levels, streaks and badges
 
 | Entry | XP | Bonus | XP |
 |---|---|---|---|
-| Moment | 10 | Next step written | +5 |
-| Break | 4 | Feeling picked | +3 |
-| Drift | 6 | First entry of the day | +10 |
-| Wrap-up | 20 | Back after 3 or more days away | +20 |
+| Task started | 10 | Next step (or first step) written | +5 |
+| Moment | 10 | Feeling picked | +3 |
+| Break | 4 | First entry of the day | +10 |
+| Drift | 6 | Back after 3 or more days away | +20 |
+| Task ended | 15 | | |
+| Wrap-up | 20 | | |
 | Reflection | 30 | | |
 
-- The same kind of entry again within 60 seconds earns 1 XP, so mashing a button doesn't pay, while a drift followed at once by "I'm back on track" earns its full XP.
+- The same kind of entry again within 60 seconds earns 1 XP, so mashing a button doesn't pay, while a break followed at once by "I'm back" earns its full XP. Ending a task within 60 seconds of starting it earns 1 XP too.
+- A task's start and end count as entries for the badges and the streak, and a first step counts as a next step.
 - **Levels**: level 1 needs 100 XP, and each level 50 more than the one before. Fifteen titles, from Fresh Page 📄 through Time Spotter ⏱️ and Galaxy Brain 🌌 to Legend of the Gaps 👑; past 15, the last title is numbered.
 - **The streak** counts the days with at least one entry, in the member's own calendar. **One missed day never breaks it**; two missed days in a row end it. When yesterday was missed, the bot says so kindly: "log today and the streak lives on". The best streak is kept.
 - **19 badges**, each with XP: First Page, First Step, Day Closer (first wrap-up), Mirror, Mirror (first reflection), Getting the Hang (10 entries), Habit Builder (50), Centurion (100), Chronicler (500), Step Master (25 next steps), Warming Up (3-day streak), One Week Wonder (7), Monthly Momentum (30), Unstoppable (100), Full Spectrum (8 entries in a day), Full Circle (a wrap-up after 4 or more entries that day), Early Bird (an entry from 4 to 7 AM), Night Owl (11 PM to 4 AM), Drift Catcher (10 drifts) and Comeback Kid (back after 3 or more days).
-- **`/progress`** shows the level and XP to the next, the streak, all-time counts, **Almost there**: the three badges they are closest to ("Getting the Hang: 2 more"), and the badges unlocked; the rest stay a mystery ("12 more to discover").
+- **`/progress`** shows the level and XP to the next, the streak, all-time counts (tasks done among them), **Almost there**: the three badges they are closest to ("Getting the Hang: 2 more"), and the badges unlocked; the rest stay a mystery ("12 more to discover").
 - A badge is never taken away, even if the entry that unlocked it is undone.
 
-### 8. Gentle nudges
+### 9. Gentle nudges
 
-Off by default. In **Settings > Nudges**, a member picks how often (every 30, 45, 60, 90, 120 or 180 minutes, or off) and the hours (from, until, on their own clock; past midnight works, and from = until means all day). Then:
+Off by default. In **Settings > Nudges**, a member picks how often (every 15, 30, 45, 60, 90, 120 or 180 minutes, or off) and the hours (from, until, on their own clock; past midnight works, and from = until means all day). Then:
 
 - A nudge comes once a full interval has passed since their last entry or last nudge, only within their hours, and not while snoozed. The first one comes an interval after turning them on.
 - It is posted **in the journal channel where they turned nudges on**, because the bot works only in the journal channels. It mentions only them (so Discord notifies them), says nothing about their journal, and deletes itself after 20 minutes. Its buttons, **Log a moment**, **On a break** and **Snooze 1h**, work only for that member, and remove the nudge once used.
@@ -86,22 +144,22 @@ Off by default. In **Settings > Nudges**, a member picks how often (every 30, 45
 - **Pause 2h** on the settings card snoozes them too.
 - A nudge is skipped if the member can no longer see the channel, or if the channel was taken out of `JOURNAL_CHANNEL_IDS`.
 
-### 9. Settings, export and erase
+### 10. Settings, export and erase
 
 `/settings` (or **Settings** on the card) shows:
 
 - **Timezone**: not set means UTC. Members type it the way they say it: a city (`Kolkata`, `New York`), an abbreviation (`PST`, `IST`), an IANA name (`Asia/Kolkata`) or an offset (`UTC+5:30`). The card shows the time it gives, to check. Each entry keeps the calendar day and offset it was logged with, so changing the timezone later doesn't move old entries.
 - **Gentle nudges**: as above.
-- **Export** (or `/export`): the whole journal as a Markdown file, one section per day, at the member's clock times.
-- **Erase...**: asks first, offering Export; then deletes every entry, badge and setting the bot keeps about the member.
+- **Export** (or `/export`): the whole journal as a Markdown file, one section per day, at the member's clock times, each task's logs nested under its start.
+- **Erase...**: asks first, offering Export; then deletes every task, entry, badge and setting the bot keeps about the member.
 
-### 10. Channels
+### 11. Channels
 
 - The bot works **only in the journal channels**, the text channels listed in `.env` (`JOURNAL_CHANNEL_IDS`). Every command and button checks it first; elsewhere it answers, privately, with the list of journal channels. A thread counts as its channel. The channels can be in several servers.
 - **Each member has one journal**, whichever journal channel they log in. An entry remembers its channel and server.
 - A member must be able to see a journal channel to log there. The core checks this with Discord on every entry, so an old button stops working for a member who lost access.
 
-### 11. When members write in the channel
+### 12. When members write in the channel
 
 The bot can't make ordinary messages private, so when a member writes in a journal channel it replies, once a day per member and channel: "psst: messages here are public. To keep it in your private journal, tap Log a moment, or use /log." The reply doesn't ping and deletes itself after 2 minutes. Once nobody has posted for 10 seconds, the card moves back below the new messages.
 
@@ -109,12 +167,13 @@ The bot can't make ordinary messages private, so when a member writes in a journ
 
 | ADHD challenge | What the bot does |
 |---|---|
-| Starting is hard | One button on the newest message; the only required box is "What did you just do?"; the next step is "so small it's almost silly". |
+| Starting is hard | One button on the newest message; starting a task needs only its name, offered from what they said was next; the first step is "so small it's almost silly". |
+| Losing the thread | One task at a time, named on every receipt and form ("On Write the report · 25 min in"); ending it asks "Start another task?", so there's always a next thing, or a kind "No rush". |
 | Time blindness | Every receipt says how long since the last entry; breaks are timed; the day view shows the gaps; the week finds the typical gap. |
 | Working memory | The form reminds you of the step you planned, and how long your break lasted. |
-| Distraction | "I drifted" is one tap and a win (more XP than a break, a badge), followed by "I'm back on track". |
+| Distraction | "I drifted" opens "I'm back on track": noticing is coming back, and a win (more XP than a break, a badge). What pulled them away and the step back are optional. |
 | Shame and all-or-nothing thinking | Streaks forgive a missed day; coming back earns a bonus and a badge; empty days say "and that's completely okay"; patterns are observations, never grades; no leaderboards. |
-| Few choices up front | Three main buttons; everything else is one row below, or one tap away. |
+| Few choices up front | Start and End on top, three logging buttons below; everything else is one row below, or one tap away. |
 | Novelty and dopamine | Immediate XP, varied encouragements, level titles, surprise badges, "Almost there" goals. |
 | Remembering to do it | Optional nudges, within chosen hours, that back off when ignored and snooze. |
 | Overwhelm | Short limits (a line is plenty), one card at a time, every reply private. |
@@ -132,12 +191,25 @@ The request left these open. Each has a default; tell us if you want another.
 - **Days follow UTC until the member sets a timezone.** Discord doesn't tell bots a member's timezone. The receipt asks them to set it until they do.
 - **Members can Undo any entry and Erase everything.** Badges already earned are kept when an entry is undone.
 - **No leaderboards or public stats**, so nobody is compared or shamed. Alternative: an opt-in server leaderboard of streaks.
-- **XP and badge values, level curve and titles** are as in feature 7: early levels come fast (a first entry with a next step and a feeling, plus the two badges it unlocks, earns 78 of the first 100 XP).
+- **XP and badge values, level curve and titles** are as in feature 8: early levels come fast (a first entry with a next step and a feeling, plus the two badges it unlocks, earns 78 of the first 100 XP).
 - **Text limits**: 1000 characters for what you did, 200 for the next step. Short on purpose: a line is plenty.
 - **Weekly review is on demand** (`/week`), not posted automatically. Alternative: a weekly nudge to reflect.
 - **No REST API.** The knowledge bot has one; this request didn't ask for one, so the bot has none (see the open questions).
 - **The privacy hint** replies at most once a day per member per channel, deleted after 2 minutes.
 - **The Server Members intent** is required, to check quickly that a member can see a journal channel.
+
+On tasks:
+
+- **One task at a time; starting another switches.** Start a task during a task asks the new task's name, then ends the running one (with an empty end) and starts the new one. Alternatives: ask "End this task first?" before the form, or tasks that run side by side, with a choice of task on each log.
+- **Moments, breaks and drifts need a running task**; with none, Log a moment and I drifted ask for the task first. Alternative: an "untitled" task started on its own.
+- **A break between tasks isn't logged.** Tapping Break with no task running says the pause is the member's own. Alternative: log it outside any task.
+- **Wrap-ups and reflections belong to no task**, because they look back over a day or a week.
+- **The end form is all optional**: a member can end a task in one tap and a send. Alternative: require what got done.
+- **The start form offers the last "What's next?"** (from a task's end or a day's wrap-up) as the task's name.
+- **The start form offers the last 20 tasks to pick from**, each name once, newest first, read from the tasks the bot already keeps. A pick wins over the typed box, which may hold only the offered "What's next?". Alternatives: more or fewer (a Discord menu holds at most 25), or a list of favourite tasks the member keeps.
+- **Tasks never end by themselves**, even overnight. Alternative: end a task after some hours, or at the end of the day.
+- **Undo** removes a task with its start only while nothing else was logged in it, and an end's undo reopens its task only if no other task is running. Undoing a switch's start reopens the task it ended.
+- **XP for tasks**: 10 for a start and 15 for an end (1 if it ends within 60 seconds), with the usual bonuses.
 
 ## Open questions
 

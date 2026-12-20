@@ -1,4 +1,4 @@
-"""A member erases their journal: every entry, badge and setting the bot keeps about them. It can't be undone."""
+"""A member erases their journal: every task, entry, badge and setting the bot keeps about them. It can't be undone."""
 
 from bot.core.ports.driven.profile_repository import ProfileRepository
 from bot.core.ports.driving.commands.settings import EraseJournalRequest, EraseJournalUseCase

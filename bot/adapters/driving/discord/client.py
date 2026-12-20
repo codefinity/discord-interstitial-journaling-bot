@@ -9,14 +9,16 @@ from discord import app_commands
 
 from bot.adapters.driving.discord.ui.channel_card import ChannelCards
 from bot.adapters.driving.discord.ui.hints import LogHints
-from bot.adapters.driving.discord.ui.home import journal_command
+from bot.adapters.driving.discord.ui.home import journal_command, start_command
 from bot.adapters.driving.discord.ui.journal import (
     DayButton,
     LogButton,
+    NotNowButton,
     ShareButton,
     UndoButton,
     break_command,
     drift_command,
+    end_command,
     log_command,
     today_command,
     wrap_command,
@@ -37,6 +39,8 @@ log = logging.getLogger(__name__)
 
 COMMANDS = (
     journal_command,
+    start_command,
+    end_command,
     log_command,
     break_command,
     drift_command,
@@ -49,6 +53,7 @@ COMMANDS = (
 )
 DYNAMIC_ITEMS = (
     LogButton,
+    NotNowButton,
     UndoButton,
     ShareButton,
     DayButton,

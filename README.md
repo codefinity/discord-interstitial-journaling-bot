@@ -4,11 +4,13 @@ This Discord bot helps members keep an **interstitial journal**: a few lines eve
 
 ## How it works
 
-1. A member opens a journal channel. The bot's card, **Between tasks? Take 30 seconds.**, is always the newest message, with three buttons: **Log a moment**, **Break** and **I drifted**.
-2. **Log a moment** opens a small form: *What did you just do?*, *What's your next tiny step?* and *How do you feel?* (one tap). Only the first is needed. The form remembers where they left off: "You planned: open the slides", "Your break lasted 18 min".
-3. **Break** and **I drifted** take one tap. Noticing a drift is the skill, so it's celebrated, not punished.
-4. Every entry answers with a **receipt**, only for the member: how long since their last entry (time made visible), the XP it earned, their level and streak, and any badge unlocked, with buttons to **Undo** it, **Share** it with the channel, or see **My day**.
-5. **My day** (`/today`) shows the day as a timeline, with the gaps between entries. **Wrap up my day** (`/wrap`) closes it with tomorrow's first step. **`/week`** shows the patterns of the last 7 days, and a 2-minute reflection: what went well, what didn't, what to try next.
+1. A member opens a journal channel. The bot's card, **What are you working on?**, is always the newest message. Its buttons, row by row: **Start a task** and **End task**; **Log a moment**, **Break** and **I drifted**; **My day**, **Progress** and **Settings**.
+2. **Start a task** asks what the task is (typed, or picked from their last 20 tasks) and its tiny first step. Every log after that is recorded under the task, until the member ends it. Starting a task during another switches to it: the form says it ends the running one. With no task running, **Log a moment** asks for the task first.
+3. **Log a moment** opens a small form: *What did you just do?*, *What's your next tiny step?* and *How do you feel?* (one tap on five buttons). Only the first is needed. The form remembers where they left off: "You planned: open the slides", "Your break lasted 18 min".
+4. **Break** takes one tap. **I drifted** opens a short form, *I'm back on track*: what pulled them away and their tiny step back, both optional. Noticing a drift is the skill, so it's celebrated, not punished.
+5. **End task** asks what got done and what's next, then: **Start another task?** **Start another task** offers what's next as the task's name; **Not now** is fine too.
+6. Every entry answers with a **receipt**, only for the member: its task, how long since their last entry (time made visible), the XP it earned, their level and streak, and any badge unlocked, with buttons to **Undo** it, **Share** it with the channel, or see **My day**.
+7. **My day** (`/today`) shows the day as a timeline, each task's logs grouped under it, with the gaps between entries. **Wrap up my day** (`/wrap`) closes it with tomorrow's first step. **`/week`** shows the patterns of the last 7 days, and a 2-minute reflection: what went well, what didn't, what to try next.
 
 The journal is **private**: every reply is visible only to its author, unless they tap **Share** on an entry.
 
@@ -25,8 +27,10 @@ The journal is **private**: every reply is visible only to its author, unless th
 
 | Command | What it does |
 |---|---|
-| `/log` | Log a moment (the form), or `/log did:... next:...` to log at once |
-| `/break`, `/drift` | One-tap break or drift, with an optional note |
+| `/start` | Start your session: the journal's first screen, with your running task (on a break or drifted, and its breaks and drifts so far) and every button |
+| `/end` | End your task (the form), or `/end done:... next:...` to end at once |
+| `/log` | Log a moment in your task (the form), or `/log did:... next:...` to log at once |
+| `/break`, `/drift` | A one-tap break, or the drift form; with a note, either logs at once |
 | `/wrap` | Wrap up the day, with tomorrow's first step |
 | `/today` | Your day as a timeline |
 | `/week` | Your last 7 days, and a 2-minute reflection |
@@ -47,7 +51,7 @@ The bot works only in the journal channels listed in `.env`. Anywhere else, it a
 
 ## What the bot stores
 
-A small SQLite database with three tables: each member's settings (timezone and nudges), their entries (kind, text, next step, feeling, time, channel, XP), and the badges they unlocked. It stores Discord user, server and channel IDs, never names or messages. Members can undo any entry, download their journal, and erase everything about them.
+A small SQLite database with four tables: each member's settings (timezone and nudges), their tasks (title, start and end), their entries, each in its task (kind, text, next step, feeling, time, channel, XP), and the badges they unlocked. It stores Discord user, server and channel IDs, never names or messages. Members can undo any entry, download their journal, and erase everything about them.
 
 ## Getting started
 

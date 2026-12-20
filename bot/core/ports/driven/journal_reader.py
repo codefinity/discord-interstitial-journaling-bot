@@ -13,7 +13,7 @@ from datetime import date, datetime
 
 from bot.core.domain.achievements import Achievement
 from bot.core.domain.nudges import NudgeSettings
-from bot.core.ports.driving.queries.journaling import EntryView
+from bot.core.ports.driving.queries.journaling import EntryView, TaskView
 
 
 @dataclass(frozen=True)
@@ -28,6 +28,8 @@ class JournalTotals:
     """Every day the member logged something on, oldest first."""
     entries_today: int
     """Entries on the day asked about: today, in the member's calendar."""
+    tasks_done: int
+    """Tasks ended."""
 
 
 @dataclass(frozen=True)
@@ -78,6 +80,18 @@ class JournalReader(ABC):
     @abstractmethod
     async def all_entries(self, user_id: int) -> list[EntryView]:
         """Return every entry in the member's journal, oldest first."""
+
+    @abstractmethod
+    async def running_task(self, user_id: int) -> TaskView | None:
+        """Return the member's running task, or None if they have none."""
+
+    @abstractmethod
+    async def task(self, *, user_id: int, task_id: int) -> TaskView | None:
+        """Return the task if it is the member's, else None."""
+
+    @abstractmethod
+    async def recent_task_titles(self, user_id: int, *, limit: int) -> list[str]:
+        """Return the names of the member's latest tasks, each name once, the most recently started first."""
 
     @abstractmethod
     async def achievements(self, user_id: int) -> list[AchievementRecord]:

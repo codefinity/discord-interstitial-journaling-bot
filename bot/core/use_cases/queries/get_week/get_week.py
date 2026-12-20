@@ -52,6 +52,7 @@ class GetWeek(GetWeekUseCase):
             busiest_hour=_busiest_hour(entries),
             typical_gap_minutes=_typical_gap_minutes(entries),
             progress=progress_of(totals, today),
+            tasks_done=_count(entries, EntryKind.END),
         )
 
 

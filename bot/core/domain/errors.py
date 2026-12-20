@@ -40,3 +40,23 @@ class UnknownTimezone(DomainError):
 
 class InvalidNudgeSettings(DomainError):
     """The nudge interval, the hours, or the snooze length is not one the bot offers."""
+
+
+class InvalidTaskTitle(DomainError):
+    """The task's name is missing or too long."""
+
+
+class NoTaskRunning(DomainError):
+    """The member has no task running (or not the one they meant): moments, breaks and drifts need one."""
+
+
+class TaskAlreadyRunning(DomainError):
+    """The member already has a task running: they end it before starting the next."""
+
+    def __init__(self, title: str) -> None:
+        super().__init__(title)
+        self.title = title
+
+
+class CannotUndoTask(DomainError):
+    """The task has moved on: its start can't be undone once it has logs, nor its end once another task runs."""

@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from bot.adapters.driven.sqlalchemy.database import from_column, to_column
-from bot.adapters.driven.sqlalchemy.models import AchievementRow, EntryRow, ProfileRow
+from bot.adapters.driven.sqlalchemy.models import AchievementRow, EntryRow, ProfileRow, TaskRow
 from bot.core.domain.nudges import DEFAULT_END_HOUR, DEFAULT_START_HOUR, NudgeSettings
 from bot.core.domain.profile import Profile
 from bot.core.ports.driven.profile_repository import ProfileRepository
@@ -77,9 +77,9 @@ class SqlAlchemyProfileRepository(ProfileRepository):
         await _retry_once(attempt)
 
     async def erase(self, user_id: int) -> None:
-        # In one transaction, children first: badges point at entries, and both at the profile.
+        # In one transaction, children first: badges point at entries, entries at tasks, and all at the profile.
         async with self._sessions.begin() as session:
-            for table in (AchievementRow, EntryRow, ProfileRow):
+            for table in (AchievementRow, EntryRow, TaskRow, ProfileRow):
                 await session.execute(
                     delete(table).where(table.user_id == user_id).execution_options(synchronize_session=False)
                 )

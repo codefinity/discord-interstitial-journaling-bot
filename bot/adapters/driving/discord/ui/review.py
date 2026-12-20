@@ -177,6 +177,7 @@ def progress_embed(card: ProgressCard) -> discord.Embed:
         name="\N{BAR CHART} All time",
         value=(
             f"\N{JIGSAW PUZZLE PIECE} {card.entries} entries\n"
+            f"{theme.DONE_EMOJI} {theme.plural(card.tasks_done, 'task')} done\n"
             f"{theme.NEXT_EMOJI} {card.next_steps} next steps\n"
             f"\N{CYCLONE} {card.drifts} drifts caught\n"
             f"\N{CALENDAR} {card.active_days} active days"
@@ -233,6 +234,8 @@ def week_embed(week: WeekView) -> discord.Embed:
         patterns = ["No entries in the last 7 days. Every week is a fresh start. \N{SPARKLES}"]
     else:
         patterns = [f"\N{JIGSAW PUZZLE PIECE} **{week.entries}** entries in 7 days"]
+        if week.tasks_done:
+            patterns.append(f"{theme.DONE_EMOJI} **{theme.plural(week.tasks_done, 'task')}** done")
         if week.busiest_hour is not None:
             patterns.append(f"\N{ALARM CLOCK} You log most around **{theme.hour_label(week.busiest_hour)}**")
         if week.typical_gap_minutes is not None:

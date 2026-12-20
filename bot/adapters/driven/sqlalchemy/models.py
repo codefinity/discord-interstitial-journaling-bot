@@ -23,12 +23,14 @@ from sqlalchemy import (
     String,
     Text,
     func,
+    text as sql_text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from bot.core.domain.achievements import Achievement
 from bot.core.domain.entry import NEXT_STEP_MAX_LENGTH, TEXT_MAX_LENGTH, EntryKind
 from bot.core.domain.nudges import DEFAULT_END_HOUR, DEFAULT_START_HOUR
+from bot.core.domain.task import TITLE_MAX_LENGTH
 from bot.core.domain.timezones import TIMEZONE_MAX_LENGTH
 
 
@@ -37,6 +39,7 @@ def _one_of(column: str, values: type[EntryKind] | type[Achievement]) -> str:
 
 
 _KINDS_WITH_TEXT = ", ".join(repr(kind.value) for kind in EntryKind if kind.needs_text)
+_KINDS_OUTSIDE_TASKS = ", ".join(repr(kind.value) for kind in EntryKind if not kind.in_task)
 
 
 class Base(DeclarativeBase):
@@ -76,6 +79,34 @@ class ProfileRow(Base):
     )
 
 
+class TaskRow(Base):
+    """One row per task a member started: the parent of the entries logged while it ran."""
+
+    __tablename__ = "tasks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("profiles.user_id"))
+    guild_id: Mapped[int] = mapped_column(BigInteger)  # the journal channel's server
+    channel_id: Mapped[int] = mapped_column(BigInteger)  # the journal channel it was started in
+    title: Mapped[str] = mapped_column(String(TITLE_MAX_LENGTH))
+    started_at: Mapped[datetime] = mapped_column(DateTime)  # UTC
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime)  # UTC; NULL while it runs
+
+    __table_args__ = (
+        CheckConstraint(f"length(title) BETWEEN 1 AND {TITLE_MAX_LENGTH}", name="ck_tasks_title"),
+        CheckConstraint("ended_at IS NULL OR ended_at >= started_at", name="ck_tasks_ended_at"),
+        # One running task per member: a second start fails here even if two arrive at once.
+        Index(
+            "ux_tasks_user_id_running",
+            "user_id",
+            unique=True,
+            sqlite_where=sql_text("ended_at IS NULL"),
+            postgresql_where=sql_text("ended_at IS NULL"),
+        ),
+        Index("ix_tasks_user_id_started_at", "user_id", "started_at"),
+    )
+
+
 class EntryRow(Base):
     """One row per journal entry. IDs grow with time, so they order a member's entries."""
 
@@ -94,6 +125,8 @@ class EntryRow(Base):
     utc_offset_minutes: Mapped[int] = mapped_column(Integer)  # the member's offset then
     xp: Mapped[int] = mapped_column(Integer)
     bonuses: Mapped[str] = mapped_column(String(128), default="", server_default="")  # Bonus values, comma-separated
+    # The task it was logged in; deleting the task (undoing its start) deletes its entries.
+    task_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("tasks.id", ondelete="CASCADE"))
 
     __table_args__ = (
         CheckConstraint(_one_of("kind", EntryKind), name="ck_entries_kind"),
@@ -107,10 +140,18 @@ class EntryRow(Base):
         CheckConstraint(f"kind NOT IN ({_KINDS_WITH_TEXT}) OR text IS NOT NULL", name="ck_entries_needs_text"),
         CheckConstraint("xp >= 0", name="ck_entries_xp"),
         CheckConstraint("utc_offset_minutes BETWEEN -1440 AND 1440", name="ck_entries_utc_offset"),
+        # Every log lives in a task; wrap-ups and reflections look back over a day or a week, outside any.
+        CheckConstraint(
+            f"(kind IN ({_KINDS_OUTSIDE_TASKS}) AND task_id IS NULL) "
+            f"OR (kind NOT IN ({_KINDS_OUTSIDE_TASKS}) AND task_id IS NOT NULL)",
+            name="ck_entries_task",
+        ),
         # A member's day views, week, streak and totals.
         Index("ix_entries_user_id_local_day", "user_id", "local_day"),
         # A member's latest entry, for nudges.
         Index("ix_entries_user_id_logged_at", "user_id", "logged_at"),
+        # A task's entries, for its counts; and CASCADE on delete.
+        Index("ix_entries_task_id", "task_id"),
     )
 
 

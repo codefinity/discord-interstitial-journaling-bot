@@ -37,12 +37,13 @@ The ADHD sources (an ADHD coach's video, and posts by ADHD writers and apps) agr
 
 | Finding | In the bot |
 |---|---|
-| Write at every switch, in seconds | **Log a moment** opens a three-box form; only the first box is needed. `/log did:...` logs in one line. **Break** and **I drifted** are one tap. |
+| Write at every switch, in seconds | **Log a moment** opens a three-box form; only the first box is needed. `/log did:...` logs in one line. **Break** is one tap; **I drifted** is a short form whose boxes are all optional. |
 | A timestamp on every entry | Every entry is timed. The receipt says how long since the last entry, or how long the break lasted. **My day** shows the gaps. |
 | What you just did, then the next step | The form asks both. The next time, the form shows the step you planned: "You planned: open the doc". |
+| Write at every switch between tasks | Each task is started and ended in the bot, and every log is kept under its task. Ending one asks what got done, what's next, and "Start another task?", so the switch itself is the cue to write. |
 | Literal, tiny next step | The box says "So small it's almost silly", and the step earns bonus XP. |
-| How you feel | A one-tap mood menu, with bonus XP, summed up in the week. |
-| Drift is normal; noticing is the skill | **I drifted** earns more XP than a break, has its own badge, and is followed by **I'm back on track**. |
+| How you feel | One tap on five mood buttons, with bonus XP, summed up in the week. |
+| Drift is normal; noticing is the skill | **I drifted** opens "I'm back on track": noticing is coming back. It earns more XP than a break and has its own badge. |
 | Self-compassion, restart with one line | Streaks survive a missed day. Coming back after days away earns a bonus and a badge, and the receipt says "No catching up needed". |
 | Bookend the day | The first entry of the day is welcomed; **Wrap up my day** asks how it went and tomorrow's first step. |
 | Light weekly review | `/week` shows the patterns, and **Reflect** asks Plus, Minus, Next. |

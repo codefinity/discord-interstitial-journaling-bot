@@ -1,11 +1,13 @@
 """The write side (SQLAlchemy) against a real SQLite file."""
 
+import asyncio
 import sqlite3
 from datetime import UTC, date, timedelta
 
 import pytest
 from sqlalchemy.exc import IntegrityError
 
+from bot.adapters.driven.sqlalchemy.database import Database, OutdatedDatabase
 from bot.core.domain.achievements import Achievement
 from bot.core.domain.entry import EntryKind, Mood
 from bot.core.domain.nudges import NUDGES_OFF, NudgeSettings
@@ -41,7 +43,7 @@ def test_opening_creates_the_tables_in_wal_mode_with_foreign_keys(path):
 def test_opening_again_keeps_everything(path):
     async def write(a):
         await a.profiles.get_or_create(MEMBER_ID)
-        return await a.entries.add(new_entry())
+        return await a.add_entry(new_entry())
 
     async def read(a):
         return await a.entries.get(entry_id)
@@ -50,10 +52,28 @@ def test_opening_again_keeps_everything(path):
     assert with_adapters(path, read).entry_id == entry_id
 
 
+def test_a_database_from_before_tasks_is_refused_and_left_as_it_was(path):
+    # An entries table as the bot made it before tasks: no task_id.
+    with sqlite3.connect(path) as connection:
+        connection.execute("CREATE TABLE entries (id INTEGER PRIMARY KEY, user_id BIGINT NOT NULL, text TEXT)")
+        connection.execute("INSERT INTO entries (user_id, text) VALUES (1, 'kept')")
+    connection.close()
+
+    with pytest.raises(OutdatedDatabase) as raised:
+        asyncio.run(Database.open(path))
+    assert "entries.task_id" in raised.value.missing
+    assert "older version of the bot" in str(raised.value) and "entries.task_id" in str(raised.value)
+    with sqlite3.connect(path) as connection:
+        assert connection.execute("SELECT text FROM entries").fetchall() == [("kept",)]
+        tables = connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
+        assert tables == [("entries",)]  # nothing added to a database it refuses
+    connection.close()
+
+
 def test_an_entry_comes_back_as_it_went_in(path):
     async def steps(a):
         await a.profiles.get_or_create(MEMBER_ID)
-        entry_id = await a.entries.add(
+        entry_id = await a.add_entry(
             new_entry(
                 text="Wrote the intro\nand the outline",
                 next_step="email Sam",
@@ -78,7 +98,7 @@ def test_an_entry_comes_back_as_it_went_in(path):
 
 def test_an_entry_needs_a_profile(path):
     async def steps(a):
-        await a.entries.add(new_entry())
+        await a.entries.add(new_entry(kind=EntryKind.WRAP))  # outside a task, which would need a profile too
 
     with pytest.raises(IntegrityError):
         with_adapters(path, steps)
@@ -88,9 +108,9 @@ def test_latest_is_the_members_newest_entry(path):
     async def steps(a):
         await a.profiles.get_or_create(MEMBER_ID)
         await a.profiles.get_or_create(OTHER_MEMBER_ID)
-        await a.entries.add(new_entry())
-        newest = await a.entries.add(new_entry(kind=EntryKind.BREAK, text=None, at=MORNING + timedelta(minutes=5)))
-        await a.entries.add(new_entry(user_id=OTHER_MEMBER_ID, at=MORNING + timedelta(minutes=9)))
+        await a.add_entry(new_entry())
+        newest = await a.add_entry(new_entry(kind=EntryKind.BREAK, text=None, at=MORNING + timedelta(minutes=5)))
+        await a.add_entry(new_entry(user_id=OTHER_MEMBER_ID, at=MORNING + timedelta(minutes=9)))
         return newest, await a.entries.latest(MEMBER_ID), await a.entries.latest(42)
 
     newest, latest, nobody = with_adapters(path, steps)
@@ -102,7 +122,7 @@ def test_latest_is_the_members_newest_entry(path):
 def test_deleting_an_entry_keeps_its_badges(path):
     async def steps(a):
         await a.profiles.get_or_create(MEMBER_ID)
-        entry_id = await a.entries.add(new_entry())
+        entry_id = await a.add_entry(new_entry())
         await a.achievements.unlock(user_id=MEMBER_ID, achievement=Achievement.FIRST_ENTRY, entry_id=entry_id, xp=25, at=MORNING)
         return await a.entries.delete(entry_id), await a.entries.delete(entry_id), await a.achievements.unlocked(MEMBER_ID)
 
@@ -117,11 +137,11 @@ def test_counts_cover_the_whole_journal_and_the_day(path):
         await a.profiles.get_or_create(MEMBER_ID)
         await a.profiles.get_or_create(OTHER_MEMBER_ID)
         yesterday = MORNING - timedelta(days=1)
-        await a.entries.add(new_entry(at=yesterday, next_step="step"))
-        await a.entries.add(new_entry(kind=EntryKind.DRIFT, text=None))
-        await a.entries.add(new_entry(kind=EntryKind.WRAP, next_step="start with the tests"))
-        await a.entries.add(new_entry(kind=EntryKind.REFLECT))
-        await a.entries.add(new_entry(user_id=OTHER_MEMBER_ID))
+        await a.add_entry(new_entry(at=yesterday, next_step="step"))
+        await a.add_entry(new_entry(kind=EntryKind.DRIFT, text=None))
+        await a.add_entry(new_entry(kind=EntryKind.WRAP, next_step="start with the tests"))
+        await a.add_entry(new_entry(kind=EntryKind.REFLECT))
+        await a.add_entry(new_entry(user_id=OTHER_MEMBER_ID))
         return await a.entries.counts(MEMBER_ID, day=MORNING.date()), await a.entries.counts(42, day=MORNING.date())
 
     counts, nobody = with_adapters(path, steps)
@@ -188,8 +208,8 @@ def test_erasing_takes_everything_of_the_member_and_nothing_else(path):
     async def steps(a):
         await a.profiles.save_nudges(MEMBER_ID, NudgeSettings(60), channel_id=CHANNEL_ID, now=MORNING)
         await a.profiles.get_or_create(OTHER_MEMBER_ID)
-        entry_id = await a.entries.add(new_entry())
-        await a.entries.add(new_entry(user_id=OTHER_MEMBER_ID))
+        entry_id = await a.add_entry(new_entry())
+        await a.add_entry(new_entry(user_id=OTHER_MEMBER_ID))
         await a.achievements.unlock(user_id=MEMBER_ID, achievement=Achievement.FIRST_ENTRY, entry_id=entry_id, xp=25, at=MORNING)
         await a.achievements.unlock(user_id=OTHER_MEMBER_ID, achievement=Achievement.FIRST_ENTRY, entry_id=None, xp=25, at=MORNING)
         await a.profiles.erase(MEMBER_ID)

@@ -69,4 +69,4 @@ class RecordNudgeSentUseCase(ABC):
 class EraseJournalUseCase(ABC):
     @abstractmethod
     async def execute(self, request: EraseJournalRequest) -> None:
-        """Delete everything the bot keeps about the member: entries, badges, settings."""
+        """Delete everything the bot keeps about the member: tasks, entries, badges, settings."""

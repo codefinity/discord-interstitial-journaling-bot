@@ -7,6 +7,7 @@ badges are the immediate reward that makes the next entry more likely.
 
 from bot.core.domain.errors import EntryNotFound
 from bot.core.domain.rewards import level_for
+from bot.core.domain.task import is_switch
 from bot.core.ports.driven.clock import Clock
 from bot.core.ports.driven.journal_reader import JournalReader
 from bot.core.ports.driving.queries.journaling import (
@@ -33,12 +34,24 @@ class GetEntryReceipt(GetEntryReceiptUseCase):
         totals = await self._reader.totals(request.user_id, today=today)
         progress = progress_of(totals, today)
 
-        earned_by_entry = [
-            record for record in await self._reader.achievements(request.user_id) if record.entry_id == entry.entry_id
-        ]
+        # A switch is one action: the end it logged with the start counts in this receipt.
+        switch_end = previous if previous is not None and is_switch(previous, entry) else None
+        logged = [entry] if switch_end is None else [entry, switch_end]
+        ids = {view.entry_id for view in logged}
+        earned_by_entry = [record for record in await self._reader.achievements(request.user_id) if record.entry_id in ids]
         # What this entry earned, with its badges. Right after logging, the
         # level before it is the level of the XP without them.
-        gained = entry.xp + sum(record.xp for record in earned_by_entry)
+        gained = sum(view.xp for view in logged) + sum(record.xp for record in earned_by_entry)
+        switched_from = (
+            await self._reader.task(user_id=request.user_id, task_id=switch_end.task_id)
+            if switch_end is not None and switch_end.task_id is not None
+            else None
+        )
+        task = (
+            await self._reader.task(user_id=request.user_id, task_id=entry.task_id)
+            if entry.task_id is not None
+            else None
+        )
         return EntryReceipt(
             entry=entry,
             previous=previous,
@@ -47,4 +60,6 @@ class GetEntryReceipt(GetEntryReceiptUseCase):
             level_up=level_for(totals.xp - gained).number < progress.level.number,
             first_ever=totals.entries == 1,
             timezone_set=timezone is not None,
+            task=task,
+            switched_from=switched_from,
         )

@@ -372,6 +372,18 @@ def test_ignored_nudges_back_off_up_to_three_times_the_interval():
     assert due(EVERY_HOUR, last_entry_at=long_ago, last_nudged_at=NOW - timedelta(minutes=180), ignored=9)
 
 
+def test_nudges_every_15_minutes_back_off_to_30_and_45():
+    every_15 = NudgeSettings(interval_minutes=15, start_hour=9, end_hour=18)
+    assert due(every_15, last_entry_at=NOW - timedelta(minutes=15))
+    assert not due(every_15, last_entry_at=NOW - timedelta(minutes=14))
+    long_ago = NOW - timedelta(hours=5)
+    for ignored, wait in ((1, 30), (2, 45), (9, 45)):
+        assert due(every_15, last_entry_at=long_ago, last_nudged_at=NOW - timedelta(minutes=wait), ignored=ignored)
+        assert not due(
+            every_15, last_entry_at=long_ago, last_nudged_at=NOW - timedelta(minutes=wait - 1), ignored=ignored
+        )
+
+
 @pytest.mark.parametrize(
     ("start", "end", "hour", "inside"),
     [(9, 18, 9, True), (9, 18, 17, True), (9, 18, 18, False), (20, 2, 23, True), (20, 2, 1, True), (20, 2, 12, False), (0, 0, 3, True)],
@@ -382,6 +394,7 @@ def test_hours_can_run_past_midnight_or_all_day(start, end, hour, inside):
 
 def test_only_offered_settings_are_accepted():
     check_nudge_settings(NudgeSettings(90, 8, 20))
+    check_nudge_settings(NudgeSettings(15, 9, 18))  # the shortest
     for wrong in (NudgeSettings(7, 9, 18), NudgeSettings(60, 24, 18), NudgeSettings(60, 9, -1)):
         with pytest.raises(InvalidNudgeSettings):
             check_nudge_settings(wrong)

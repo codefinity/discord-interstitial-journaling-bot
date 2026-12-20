@@ -1,11 +1,12 @@
 """Fake discord.py objects, for testing the Discord UI's flows without a connection to Discord."""
 
+import asyncio
 from types import SimpleNamespace
 
 import discord
 
 from main import build_use_cases
-from tests.fakes import CHANNEL_ID, GUILD_ID, JOURNAL_CHANNEL_IDS
+from tests.fakes import CHANNEL_ID, GUILD_ID, JOURNAL_CHANNEL_IDS, MEMBER_ID
 
 CAN_POST = ("view_channel", "send_messages", "embed_links", "read_message_history")
 
@@ -71,6 +72,7 @@ def connect(platform, store, clock, *channels) -> FakeClient:
         entries=store,
         profiles=store,
         achievements=store,
+        tasks=store,
         reader=store,
         clock=clock,
         journal_channel_ids=JOURNAL_CHANNEL_IDS,
@@ -164,3 +166,53 @@ class FakeInteraction:
         if self.response.edited and self.response.edited.get("embed") is not None:
             embeds.append(self.response.edited["embed"])
         return embeds
+
+
+# --- Acting as a member ---------------------------------------------------------------------
+
+
+def interact(client, action, *, user_id=MEMBER_ID, channel_id=CHANNEL_ID, channel=None, message=None):
+    """Run action(interaction) for a member's click, form or command, and return the interaction."""
+    interaction = FakeInteraction(client, user_id, channel_id=channel_id, channel=channel, message=message)
+    asyncio.run(action(interaction))
+    return interaction
+
+
+def click(client, make_button, **kwargs):
+    async def action(interaction):
+        await make_button().callback(interaction)
+
+    return interact(client, action, **kwargs)
+
+
+def submit(client, make_modal, fill, **kwargs):
+    """Fill a form as the member would, and send it."""
+
+    async def action(interaction):
+        modal = make_modal()
+        fill(modal)
+        await modal.on_submit(interaction)
+
+    return interact(client, action, **kwargs)
+
+
+def typed(text_input, value):
+    text_input._value = value
+
+
+def picked(choice, *values):
+    """Pick values in a select menu, or one value (or none) in a radio group, as a member would."""
+    if isinstance(choice, discord.ui.RadioGroup):
+        choice._value = values[0] if values else None
+    else:
+        choice._values = list(values)
+
+
+def receipt_title(interaction):
+    [(_, sent)] = interaction.followup.sent
+    assert sent["ephemeral"] is True
+    return sent["embed"].title
+
+
+def custom_ids(view):
+    return [item.custom_id for item in view.children]

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-This is a Discord bot for **interstitial journaling**: members log a few lines at every switch between tasks (what they just did, how they feel, their next tiny step), each timestamped, privately, with immediate rewards (XP, levels, a forgiving streak, badges). It is designed to be ADHD friendly and engaging. It is written in Python. Every feature in `docs/Features.md` is built and tested, but the bot has not yet been run against a live Discord server. The specification lives in `docs/`; read it before you design anything:
+This is a Discord bot for **interstitial journaling**: members start a task, log a few lines at every switch (what they just did, how they feel, their next tiny step) inside it, and end it, when the bot asks whether to start another; each entry is timestamped and private, with immediate rewards (XP, levels, a forgiving streak, badges). It is designed to be ADHD friendly and engaging. It is written in Python. Every feature in `docs/Features.md` is built and tested, but the bot has not yet been run against a live Discord server. The specification lives in `docs/`; read it before you design anything:
 
 - `docs/Features.md`: the behaviour the bot must have, the ADHD-friendly design, the choices made without asking the user (to confirm), and the open questions.
 - `docs/Research.md`: the research behind the design, with sources.
@@ -31,25 +31,27 @@ No linter or formatter is configured. Tests call use cases with `asyncio.run`; t
 ## Code layout
 
 ```
-bot/core/domain/                  entry.py (EntryKind, Mood, NewEntry, Entry, clean_text, clean_next_step), rewards.py (award_xp,
+bot/core/domain/                  task.py (NewTask, Task, clean_title), entry.py (EntryKind, Mood, NewEntry, Entry, clean_text,
+                                  clean_next_step), rewards.py (award_xp,
                                   Bonus, level_for), streaks.py (streak_of), achievements.py (Achievement, ACHIEVEMENTS,
                                   newly_unlocked, next_goals), nudges.py (NudgeSettings, nudge_due), timezones.py
                                   (resolve_timezone, local_time), profile.py (Profile), errors.py (DomainError types)
-bot/core/ports/driving/commands/  journaling.py (LogEntry, DeleteEntry), settings.py (SetTimezone, SetNudges, SnoozeNudges,
-                                  RecordNudgeSent, EraseJournal)
-bot/core/ports/driving/queries/   journaling.py (GetEntryReceipt, GetEntry, GetLogPrompt, GetDay), review.py (GetProgress,
+bot/core/ports/driving/commands/  journaling.py (LogEntry, DeleteEntry), tasks.py (StartTask, EndTask), settings.py (SetTimezone,
+                                  SetNudges, SnoozeNudges, RecordNudgeSent, EraseJournal)
+bot/core/ports/driving/queries/   journaling.py (GetEntryReceipt, GetEntry, GetLogPrompt, GetDay; TaskView), review.py (GetProgress,
                                   GetWeek, ExportJournal), settings.py (GetSettings, ListDueNudges); each with its read models
-bot/core/ports/driven/            write side: EntryRepository, ProfileRepository, AchievementRepository; read side:
+bot/core/ports/driven/            write side: EntryRepository, TaskRepository, ProfileRepository, AchievementRepository; read side:
                                   JournalReader; ChatPlatform (Discord channels, can_view_channel); Clock
 bot/core/use_cases/commands/      one folder per command, implementing its port
 bot/core/use_cases/queries/       one folder per query, implementing its port
 bot/core/use_cases/access.py      require_journal_channel, require_viewer (commands)
+bot/core/use_cases/recording.py   EntryRecorder: draft (XP, NewEntry) and saved (badges) for LogEntry, StartTask, EndTask
 bot/core/use_cases/progress.py    member_timezone, today_for, progress_of (queries only: they read JournalReader)
 bot/adapters/driving/discord/     client.py (JournalClient: events, COMMANDS, DYNAMIC_ITEMS), use_cases.py (DiscordUseCases)
-bot/adapters/driving/discord/ui/  journal.py (LogButton, LogModal, WrapModal, receipt, UndoButton, ShareButton, DayButton,
-                                  /log /break /drift /wrap /today), review.py (ProgressButton, WeekButton, ReflectButton,
+bot/adapters/driving/discord/ui/  journal.py (LogButton, StartTaskModal, EndTaskModal, the task card, LogModal, WrapModal, receipt,
+                                  NotNowButton, UndoButton, ShareButton, DayButton, /end /log /break /drift /wrap /today), review.py (ProgressButton, WeekButton, ReflectButton,
                                   ReflectModal, /progress /week), settings.py (SettingsButton, TimezoneModal, NudgeModal,
-                                  export_markdown, /settings /export), nudges.py (Nudger, NudgeButton), home.py (card and
+                                  export_markdown, /settings /export), nudges.py (Nudger, NudgeButton), home.py (card, /start
                                   /journal), channel_card.py (ChannelCards), hints.py (LogHints), messages.py (guard, begin,
                                   present, explain() for every DomainError), theme.py (colours, emoji, wording helpers)
 bot/adapters/driven/discord/      chat_platform.py (ChatPlatform)
@@ -64,7 +66,9 @@ tests/                            fakes.py + conftest.py (FakeChatPlatform, Fake
                                   ports; the use_cases fixture is main.build_use_cases over the fakes); database.py
                                   (with_adapters: real adapters over a temp SQLite file, always closed); discord_fakes.py
                                   (FakeInteraction, FakeClient, FakeTextChannel) for test_discord_flows.py;
-                                  test_discord_ui.py (Discord limits, custom IDs, explain coverage, channel card, hints)
+                                  test_discord_ui.py (Discord limits, custom IDs, explain coverage, channel card, hints);
+                                  test_tasks.py (task use cases), test_task_flows.py (tasks through Discord, without the
+                                  on_task fixture that the older test files use to have a task running)
 ```
 
 All ports are async ABCs. A new use case is either a command or a query, and needs a driving port, an implementation in `use_cases/commands/<name>/` or `use_cases/queries/<name>/` (the folder's `__init__.py` re-exports the class), a field in `DiscordUseCases`, wiring in `main.build_use_cases`, and its `DomainError` types in `domain/errors.py` with a message in `ui/messages.explain` (`tests/test_discord_ui.py` fails if one is missing). Driving adapters import only driving ports, request types, read models and domain types.
@@ -75,8 +79,8 @@ All ports are async ABCs. A new use case is either a command or a query, and nee
 
 - **The core stays pure.** `bot/core/` must not import `discord`, `sqlalchemy`, `aiosqlite`, `sqlite3` or `dotenv`, and gets the time only from the `Clock` port. Test use cases with the fakes in `tests/fakes.py`.
 - **CQRS, by the user's choice: SQLAlchemy for the write side, plain SQL for the read side.** Commands use only the write ports, implemented with the SQLAlchemy ORM in `adapters/driven/sqlalchemy/`. Queries use only `JournalReader` (plain SQL over aiosqlite in `adapters/driven/sqlite/`), `ChatPlatform` and `Clock`. Commands never import `use_cases/progress.py` (it reads the read side). Don't use SQLAlchemy in the read side or raw SQL in the write side.
-- **Commands return at most an ID; queries return read models.** `LogEntry` returns the entry's ID and the UI then asks `GetEntryReceipt` for the receipt. The read connection is `PRAGMA query_only`.
-- **The write side owns the schema.** `Database.open` runs `create_all`, which adds missing tables but never alters existing ones. When you change a table, change the read side's SQL too (`tests/test_sqlite_journal_reader.py` runs it against the models' tables); existing databases are not migrated (no Alembic).
+- **Commands return at most an ID; queries return read models.** `LogEntry`, `StartTask` and `EndTask` return the entry's ID and the UI then asks `GetEntryReceipt` for the receipt. The read connection is `PRAGMA query_only`.
+- **The write side owns the schema.** `Database.open` first raises `OutdatedDatabase`, touching nothing, if an existing table lacks a model's column (`main.main` turns it into a message); otherwise it runs `create_all`, which adds missing tables but never alters existing ones. When you change a table, change the read side's SQL too (`tests/test_sqlite_journal_reader.py` runs it against the models' tables); existing databases are not migrated (no Alembic).
 - **One database, two connections.** `database.py` turns on `foreign_keys` and WAL for every write connection. `main.run` opens the write side first, because it creates the tables. Times are stored as naive UTC (`to_column`/`from_column`); the read side parses them with `datetime.fromisoformat` and attaches UTC.
 - **Checks live in the use cases.** Every command that names a channel calls `access.require_journal_channel` and `require_viewer`, which ask Discord through `ChatPlatform`. The UI's `guard()` is only the quick "wrong channel" reply.
 - **Discord owns servers, channels, members and permissions.** Ask `ChatPlatform` each time; don't copy them into the database.
@@ -84,19 +88,22 @@ All ports are async ABCs. A new use case is either a command or a query, and nee
 ## Domain rules (from `docs/Features.md`)
 
 - **Journal channels** are the text channels in `JOURNAL_CHANNEL_IDS` (several servers allowed). The bot works nowhere else; a thread counts as its parent. **One journal per member** across channels; an entry stores its channel and server.
-- **Entry kinds**: note, break, drift, wrap, reflect. Notes, wraps and reflections need text (1-1000); next step optional (1-200, one line); mood 1-5 optional. Entries store `logged_at` (UTC), `local_day` and `utc_offset_minutes` at log time, so a timezone change never moves old entries.
-- **XP** (`rewards.py`): base note 10, break 4, drift 6, wrap 20, reflect 30; bonuses next step +5, feeling +3, first today +10, comeback (previous entry ≥3 local days earlier) +20; the same kind within 60 s earns 1 XP. Stored on the entry with its bonuses. Total XP = entries' XP + badges' XP (read side `_TOTALS_SQL`).
+- **Tasks** (`task.py`): a task is the parent of the entries logged while it runs. One running task per member (`ended_at` NULL). `StartTask` writes the task (title 1-200, one line) and its START entry (no text; next_step = the first step); `EndTask` sets `ended_at` and writes the END entry (text = what got done, all optional). Notes, breaks and drifts need a running task (`NoTaskRunning`); an end naming a task_id that isn't running is `NoTaskRunning`.
+- **Recent tasks**: `GetLogPrompt` adds `recent_tasks`, the names of the member's last `RECENT_TASKS` (20) tasks, each once, newest first (`JournalReader.recent_task_titles`). `StartTaskModal` offers them in a select (not the task a switch ends; at most 25, Discord's limit); a pick wins over the text box, which is then optional. Nothing new is stored: tasks are kept anyway.
+- **Switching**: Start a task always asks the name. During a task, the start form passes `ending_task_id`, and `StartTask` ends that task (a bare END entry, its own XP and badges) and starts the new one at the same moment. `domain.task.is_switch` recognises a switch by that shared moment (an END then a START with equal `logged_at`): `GetEntryReceipt` folds the END's XP and badges into the start's receipt (`switched_from`), and undoing the START reopens the ended task. A running task other than `ending_task_id` (the form is stale) is `TaskAlreadyRunning`. It is two transactions (end, then start), not one. Wraps and reflections have no task. Tasks never end on their own.
+- **Entry kinds**: note, break, drift, wrap, reflect, start, end. Notes, wraps and reflections need text (1-1000); next step optional (1-200, one line); mood 1-5 optional. Entries store `logged_at` (UTC), `local_day` and `utc_offset_minutes` at log time, so a timezone change never moves old entries.
+- **XP** (`rewards.py`): base note 10, break 4, drift 6, start 10, end 15, wrap 20, reflect 30; bonuses next step +5, feeling +3, first today +10, comeback (previous entry ≥3 local days earlier) +20; the same kind within 60 s earns 1 XP, and so does an end within 60 s of its task's start. Stored on the entry with its bonuses. Total XP = entries' XP + badges' XP (read side `_TOTALS_SQL`).
 - **Levels**: level n needs 100 + 50(n-1) XP to advance; 15 titles, then the last numbered.
 - **Streak** (`streaks.py`): active local days; a gap of one missed day keeps it, two consecutive missed days end it. `at_risk` when yesterday was missed but the streak is alive.
 - **Badges** (`achievements.py`): 19, unlocked in `LogEntry` from counts after the entry, recorded once (PK user, code), kept with `entry_id` set NULL if the entry is deleted. `next_goals` offers the lowest locked badge per counted metric, nearest first, skipping ones already reached.
-- **Nudges** (`nudges.py`): opt-in; interval in (30, 45, 60, 90, 120, 180); hours on the member's clock (start == end means all day; start > end crosses midnight). Due when within hours, not snoozed, and now − max(last entry, last nudge) ≥ interval × min(1 + ignored, 3). Turning them on sets `last_nudged_at`, so the first waits a full interval. `RecordNudgeSent` increments `ignored_nudges` (even if posting failed); `LogEntry` resets it. Nudges go to the channel where they were turned on, only if it is still in `JOURNAL_CHANNEL_IDS` and the member can see it.
-- **Undo and erase**: members delete their own entries (another's is `EntryNotFound`); erase deletes achievements, entries and profile in one transaction.
+- **Nudges** (`nudges.py`): opt-in; interval in (15, 30, 45, 60, 90, 120, 180); hours on the member's clock (start == end means all day; start > end crosses midnight). Due when within hours, not snoozed, and now − max(last entry, last nudge) ≥ interval × min(1 + ignored, 3). Turning them on sets `last_nudged_at`, so the first waits a full interval. `RecordNudgeSent` increments `ignored_nudges` (even if posting failed); `LogEntry` resets it. Nudges go to the channel where they were turned on, only if it is still in `JOURNAL_CHANNEL_IDS` and the member can see it.
+- **Undo and erase**: members delete their own entries (another's is `EntryNotFound`). Undoing a START deletes its task only if nothing else is in it (and reopens the task a switch ended); undoing an END reopens its task only if no other task runs (else `CannotUndoTask`). Erase deletes achievements, entries, tasks and profile in one transaction.
 - **Timezone**: None means UTC. `resolve_timezone` accepts IANA names (any case), aliases (PST, IST, cities such as Mumbai), city names matched against IANA zones, and offsets (`UTC+5:30` stored as `UTC+05:30`, -12..+14, minutes 0/15/30/45).
 
 ## discord.py details that matter here
 
 - Every button is a `DynamicItem` with a template (see Architecture.md for the custom IDs), registered with `add_dynamic_items` in `setup_hook`. `Show.NEW` answers with a new ephemeral message (`defer(ephemeral=True, thinking=True)` then `followup.send`); `Show.EDIT` redraws the clicked card (`defer()` then `edit_original_response`), also from a modal opened on that card.
-- **Modals** (`LogModal`, `WrapModal`, `ReflectModal`, `TimezoneModal`, `NudgeModal`) use `discord.ui.Label` with text inputs and string selects (discord.py 2.6+). The mood select is `required=False, min_values=0`. They keep the default random custom ID and `MODAL_TIMEOUT`. A modal must be sent as the first response, so read what it needs (e.g. `GetLogPrompt`) quickly before `send_modal`.
+- **Modals** (`StartTaskModal`, `EndTaskModal`, `LogModal`, `WrapModal`, `ReflectModal`, `TimezoneModal`, `NudgeModal`) use `discord.ui.Label` with text inputs, string selects and radio groups (discord.py 2.7+). The mood is a `RadioGroup` (`mood_choice`, `required=False`; Discord allows no buttons in a modal), its labels starting with the mood's emoji, since radio options have no emoji field. They keep the default random custom ID and `MODAL_TIMEOUT`. A modal must be sent as the first response, so read what it needs (e.g. `GetLogPrompt`, which also says which task runs) quickly before `send_modal`. `EndTaskModal` carries its task_id, so a stale form can't end a newer task.
 - **Send a view only from the module that handles its buttons**, and **don't call `view.stop()`** on these views (it can unregister the dynamic items).
 - discord.py only logs exceptions from a DynamicItem's callback, so each callback catches `Exception` and calls `report_failure`. Slash command errors go through `tree.error`.
 - Embeds must fit Discord's limits (field values ≤ 1024: the receipt names badges instead of describing them when many unlock at once; the day view keeps the newest lines within `DESCRIPTION_BUDGET`). `tests/test_discord_ui.py` checks the largest cases.
@@ -108,7 +115,8 @@ All ports are async ABCs. A new use case is either a command or a query, and nee
 Defined in `bot/adapters/driven/sqlalchemy/models.py`, created by `Database.open`:
 
 - `profiles`: `user_id` BIGINT PK, `timezone`, `nudge_interval_minutes` (NULL = off), `nudge_start_hour`, `nudge_end_hour`, `nudge_channel_id`, `last_nudged_at`, `snoozed_until`, `ignored_nudges`, `created_at`. CHECKs: hours 0-23, interval > 0, interval NULL or channel set, ignored ≥ 0.
-- `entries`: `id` PK, `user_id` FK profiles, `guild_id`, `channel_id`, `kind`, `text`, `next_step`, `mood`, `logged_at`, `local_day`, `utc_offset_minutes`, `xp`, `bonuses` (comma-separated). CHECKs on kind, mood, lengths, text required by kind, xp, offset. Indexes (`user_id`, `local_day`) and (`user_id`, `logged_at`).
+- `tasks`: `id` PK, `user_id` FK profiles, `guild_id`, `channel_id`, `title` (1-200), `started_at`, `ended_at` (NULL = running). CHECKs on title and ended_at ≥ started_at. Unique partial index on `user_id` WHERE `ended_at` IS NULL (one running task); index (`user_id`, `started_at`).
+- `entries`: `id` PK, `user_id` FK profiles, `task_id` FK tasks ON DELETE CASCADE, `guild_id`, `channel_id`, `kind`, `text`, `next_step`, `mood`, `logged_at`, `local_day`, `utc_offset_minutes`, `xp`, `bonuses` (comma-separated). CHECKs on kind, mood, lengths, text required by kind, xp, offset, and `ck_entries_task` (task_id NULL exactly for wrap and reflect). Indexes (`user_id`, `local_day`), (`user_id`, `logged_at`) and `task_id`.
 - `achievements`: PK (`user_id` FK profiles, `code`), `entry_id` FK entries ON DELETE SET NULL, `xp`, `unlocked_at`. CHECK on code. Index on `entry_id`.
 
 ## Configuration and deployment

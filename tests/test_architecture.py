@@ -12,6 +12,7 @@ WRITE_SIDE_PORTS = (
     "bot.core.ports.driven.entry_repository",
     "bot.core.ports.driven.profile_repository",
     "bot.core.ports.driven.achievement_repository",
+    "bot.core.ports.driven.task_repository",
 )
 READ_SIDE_PORTS = ("bot.core.ports.driven.journal_reader",)
 
@@ -82,6 +83,11 @@ def test_commands_never_use_the_read_side(path):
 
 def test_the_queries_shared_helpers_never_use_the_write_side():
     assert imports_any(BOT / "core" / "use_cases" / "progress.py", WRITE_SIDE_PORTS) == set()
+
+
+def test_the_commands_shared_helpers_never_use_the_read_side():
+    for helper in ("recording.py", "access.py"):
+        assert imports_any(BOT / "core" / "use_cases" / helper, (*READ_SIDE_PORTS, "bot.core.use_cases.progress")) == set()
 
 
 def test_the_write_side_uses_sqlalchemy_and_the_read_side_plain_sql():

@@ -1,4 +1,4 @@
-"""A member's timeline of one day: every entry with its time, and the gaps between them."""
+"""A member's timeline of one day: every entry with its time and task, and the gaps between them."""
 
 from bot.core.ports.driven.clock import Clock
 from bot.core.ports.driven.journal_reader import JournalReader
@@ -16,4 +16,10 @@ class GetDay(GetDayUseCase):
         day = today if request.day is None else min(request.day, today)  # There is nothing after today.
         entries = await self._reader.entries_between(request.user_id, day, day)
         totals = await self._reader.totals(request.user_id, today=today)
-        return DayView(day=day, today=today, entries=tuple(entries), progress=progress_of(totals, today))
+        return DayView(
+            day=day,
+            today=today,
+            entries=tuple(entries),
+            progress=progress_of(totals, today),
+            running_task=await self._reader.running_task(request.user_id),
+        )

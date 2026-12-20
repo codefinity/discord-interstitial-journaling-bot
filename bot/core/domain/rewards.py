@@ -18,11 +18,14 @@ BASE_XP = {
     EntryKind.DRIFT: 6,  # More than a break: noticing a drift is the skill being built.
     EntryKind.WRAP: 20,
     EntryKind.REFLECT: 30,
+    EntryKind.START: 10,  # Starting is the hardest part for an ADHD brain.
+    EntryKind.END: 15,  # Finishing deserves a cheer.
 }
 COMEBACK_DAYS = 3
 """Days between two entries that make the second a comeback."""
 REPEAT_SECONDS = 60
-"""An entry of the same kind as the one just before, within this many seconds, earns REPEAT_XP."""
+"""An entry of the same kind as the one just before, within this many seconds, earns REPEAT_XP.
+So does ending a task that started less than this many seconds ago."""
 REPEAT_XP = 1
 
 
@@ -57,14 +60,25 @@ def award_xp(
     logged_at: datetime,
     local_day: date,
     previous: Entry | None,
+    task_started_at: datetime | None = None,
 ) -> XpAward:
-    """The XP a new entry earns, given the member's entry just before it (None for their first)."""
+    """The XP a new entry earns, given the member's entry just before it (None for their first).
+
+    task_started_at is when the task an end entry ends was started.
+    """
     if (
         previous is not None
         and previous.kind is kind
         and (logged_at - previous.logged_at).total_seconds() < REPEAT_SECONDS
     ):
         # The same button twice in a row: it still counts, but it isn't farmed.
+        return XpAward(REPEAT_XP, ())
+    if (
+        kind is EntryKind.END
+        and task_started_at is not None
+        and (logged_at - task_started_at).total_seconds() < REPEAT_SECONDS
+    ):
+        # Starting and ending tasks back to back isn't farmed either.
         return XpAward(REPEAT_XP, ())
     bonuses = []
     if has_next_step:

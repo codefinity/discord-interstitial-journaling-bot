@@ -34,6 +34,9 @@ from tests.fakes import (
     put_entry,
 )
 
+# Moments, breaks and drifts are logged in a running task.
+pytestmark = pytest.mark.usefixtures("on_task")
+
 
 def log(use_cases, *, kind=EntryKind.NOTE, text="Finished the report", next_step=None, mood=None, user_id=MEMBER_ID, channel_id=CHANNEL_ID):
     request = LogEntryRequest(user_id=user_id, channel_id=channel_id, kind=kind, text=text, next_step=next_step, mood=mood)

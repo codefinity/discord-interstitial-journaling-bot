@@ -1,4 +1,8 @@
-"""Query ports for logging: the receipt after an entry, the log form's prompt, one entry, and a day's timeline."""
+"""Query ports for logging: the receipt after an entry, the log form's prompt, one entry, and a day's timeline.
+
+Their read models carry the tasks too: the task an entry belongs to, and the
+member's running task.
+"""
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
@@ -25,12 +29,34 @@ class EntryView:
     utc_offset_minutes: int
     xp: int
     bonuses: tuple[Bonus, ...]
+    task_id: int | None = None
+    """The task it belongs to; None for a wrap-up or a reflection."""
+    task_title: str | None = None
 
     @property
     def local_logged_at(self) -> datetime:
         """When it was logged, on the member's clock at the time."""
         zone = UTC if not self.utc_offset_minutes else timezone(timedelta(minutes=self.utc_offset_minutes))
         return self.logged_at.astimezone(zone)
+
+
+@dataclass(frozen=True)
+class TaskView:
+    """A task as its member sees it: what it is, when it ran, and what was logged in it."""
+
+    task_id: int
+    title: str
+    started_at: datetime  # UTC
+    ended_at: datetime | None  # UTC; None while it runs
+    moments: int
+    breaks: int
+    drifts: int
+    next_step: str | None
+    """The latest next step logged while it ran (its first step, or a moment's), or None."""
+
+    @property
+    def running(self) -> bool:
+        return self.ended_at is None
 
 
 @dataclass(frozen=True)
@@ -51,25 +77,39 @@ class EntryReceipt:
     previous: EntryView | None
     """The member's entry just before it, or None if it is their first."""
     unlocked: tuple[Achievement, ...]
-    """The badges this entry unlocked."""
+    """The badges this entry unlocked (with the end it switched from, for a switch)."""
     progress: Progress
     level_up: bool
-    """This entry (with its badges) took the member to a new level."""
+    """This entry (with its badges, and for a switch the end before it) took the member to a new level."""
     first_ever: bool
     """This is the only entry in the member's journal."""
     timezone_set: bool
     """The member has set their timezone. Until they do, their days follow UTC."""
+    task: TaskView | None = None
+    """The task the entry belongs to, as it is now; None for a wrap-up or a reflection."""
+    switched_from: TaskView | None = None
+    """For a start that switched tasks, the task it ended; previous is that task's end."""
 
 
 @dataclass(frozen=True)
 class LogPrompt:
-    """What the log form says before the member writes: it picks up where they left off."""
+    """What the forms say before the member writes: they pick up where the member left off.
+
+    The bot reads it before every log button, to know whether a task runs: the
+    start form needs none, the others one.
+    """
 
     last: EntryView | None
     """The member's latest entry, or None if they have none."""
     first_today: bool
     """They haven't logged anything today, in their calendar."""
     since_last: timedelta | None
+    task: TaskView | None = None
+    """The member's running task, or None."""
+    on_task_for: timedelta | None = None
+    """How long the running task has run, or None."""
+    recent_tasks: tuple[str, ...] = ()
+    """The names of the member's latest tasks (up to RECENT_TASKS), newest first: the start form offers them."""
 
 
 @dataclass(frozen=True)
@@ -81,6 +121,8 @@ class DayView:
     """Today in the member's calendar, so the view knows whether there is a next day."""
     entries: tuple[EntryView, ...]
     progress: Progress
+    running_task: TaskView | None = None
+    """The member's running task, whatever the day shown."""
 
 
 @dataclass(frozen=True)

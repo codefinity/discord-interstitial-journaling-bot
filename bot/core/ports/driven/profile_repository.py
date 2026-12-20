@@ -40,4 +40,4 @@ class ProfileRepository(ABC):
 
     @abstractmethod
     async def erase(self, user_id: int) -> None:
-        """Delete the member's profile and everything else the bot keeps about them: entries and badges."""
+        """Delete the member's profile and everything else the bot keeps about them: tasks, entries and badges."""

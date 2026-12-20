@@ -101,7 +101,7 @@ Also set `DATABASE_PATH=/opt/journalbot/journal.db`. This keeps the database out
 .venv/bin/python main.py
 ```
 
-When the bot logs `Serving journal channel '<name>' in '<server>'` for each journal channel, open one in Discord: the card with **Log a moment** is its newest message. Click **Break**: the bot should answer with a receipt only you can see.
+When the bot logs `Serving journal channel '<name>' in '<server>'` for each journal channel, open one in Discord: the card with **Start a task** is its newest message. Click **Start a task**, name a task and send the form: the bot should answer with a receipt only you can see.
 
 Press **Ctrl+C** to stop the bot, then type `exit` to leave the bot user's shell.
 
@@ -185,6 +185,8 @@ exit
 sudo systemctl restart journalbot
 ```
 
+The bot doesn't migrate its database. If a new version changes the tables (as tasks did), it refuses to start with the old database and logs `The database ... was made by an older version of the bot`. Then back up the database (below), stop the service, move `/opt/journalbot/journal.db` and the `journal.db-wal` and `journal.db-shm` files beside it away, and start the service: it creates a new, empty database, and members start new journals.
+
 ### Back up the database
 
 Members' journals are personal, so back them up and keep the copies private. `sqlite3` can copy the database safely while the bot is running:
@@ -208,6 +210,7 @@ Copy `journal-backup.db` somewhere safe off the server. Don't copy `journal.db` 
 | The slash commands don't appear in Discord | The bot was invited without the `applications.commands` scope. Open the invite link from Configure, step 2, again. Then restart your Discord app. |
 | No card in a journal channel | The log shows `Can't keep the journal card ...` with the permissions to allow for the bot in that channel (see [Configure](Configure.md#2-invite-the-bot-to-your-server)). Restart the bot after allowing them. |
 | A member's nudges don't arrive | The log shows `Could not nudge member ...` if the bot can't post in the channel. Nudges also stop while the member is snoozed, outside their hours, or if they can no longer see that channel. |
+| The log says `The database ... was made by an older version of the bot` | The new version changed the tables. See [Update the bot](#update-the-bot). |
 | Members' days roll over at the wrong time | Their timezone isn't set: days follow UTC until they set it in `/settings`. |
 | `sudo` asks for the password for `journalbot` | You are still in the bot user's shell. Type `exit`, and run the command again as your own user. |
 | `uv: command not found` | uv isn't in `/usr/local/bin`. Repeat step 1. |

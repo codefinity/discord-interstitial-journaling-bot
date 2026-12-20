@@ -1,10 +1,11 @@
-"""Fills a member's journal in a dev database with a week of demo entries, to see /today, /week and /progress with data.
+"""Fills a member's journal in a dev database with a week of demo tasks and entries, to see /today, /week and /progress with data.
 
-An operator tool, and its own composition root, like main.py. It logs the
-entries through the same LogEntry use case as the bot, with a clock that it
-moves through the past week, so XP, bonuses, streaks and badges come out
-exactly as if the member had logged them. It needs no connection to Discord:
-it trusts the channel it is given.
+An operator tool, and its own composition root, like main.py. It starts and
+ends the tasks and logs the entries through the same use cases as the bot
+(StartTask, EndTask, LogEntry), with a clock that it moves through the past
+week, so XP, bonuses, streaks and badges come out exactly as if the member had
+logged them. Today's last task is left running. It needs no connection to
+Discord: it trusts the channel it is given.
 
     uv run python -m scripts.seed_demo --profile dev --user <your Discord user ID>
 
@@ -22,62 +23,77 @@ from bot.adapters.driven.sqlalchemy.achievement_repository import SqlAlchemyAchi
 from bot.adapters.driven.sqlalchemy.database import Database
 from bot.adapters.driven.sqlalchemy.entry_repository import SqlAlchemyEntryRepository
 from bot.adapters.driven.sqlalchemy.profile_repository import SqlAlchemyProfileRepository
+from bot.adapters.driven.sqlalchemy.task_repository import SqlAlchemyTaskRepository
 from bot.core.domain.entry import EntryKind, Mood
 from bot.core.domain.timezones import local_time, resolve_timezone, zone_of
 from bot.core.ports.driven.chat_platform import ChannelInfo, ChatPlatform
 from bot.core.ports.driven.clock import Clock
 from bot.core.ports.driving.commands.journaling import LogEntryRequest
 from bot.core.ports.driving.commands.settings import SetTimezoneRequest
+from bot.core.ports.driving.commands.tasks import EndTaskRequest, StartTaskRequest
+from bot.core.use_cases.commands.end_task import EndTask
 from bot.core.use_cases.commands.log_entry import LogEntry
 from bot.core.use_cases.commands.set_timezone import SetTimezone
+from bot.core.use_cases.commands.start_task import StartTask
 from main import load_settings
 
 NOTE, BREAK, DRIFT, WRAP = EntryKind.NOTE, EntryKind.BREAK, EntryKind.DRIFT, EntryKind.WRAP
+START, END = EntryKind.START, EntryKind.END
 
-# (days ago, [(local time, kind, text, next step, mood)]). Three days ago is a
-# rest day: the streak survives it.
+# (days ago, [(local time, kind, text, next step, mood)]). A START's text is
+# the task's name and its next step the first step; an END's text is what got
+# done and its next step what's next. Three days ago is a rest day: the streak
+# survives it.
 DEMO_WEEK: list[tuple[int, list[tuple[str, EntryKind, str | None, str | None, Mood | None]]]] = [
     (6, [
-        ("09:05", NOTE, "Starting the day. Coffee, inbox at zero-ish.", "open the quarterly report", Mood.OKAY),
-        ("09:50", NOTE, "Report outline done. Felt slow to start, then fine.", "write the summary paragraph", Mood.GOOD),
+        ("09:00", START, "Quarterly report", "open the report doc", Mood.OKAY),
+        ("09:50", NOTE, "Outline done. Felt slow to start, then fine.", "write the summary paragraph", Mood.GOOD),
         ("10:40", DRIFT, None, None, None),
         ("10:55", NOTE, "Back from a news rabbit hole. Summary half done.", "finish the summary", Mood.LOW),
         ("12:10", BREAK, "Lunch", None, None),
-        ("13:05", NOTE, "Summary finished! Sent to Priya for review.", "reply to the three Slack threads", Mood.GOOD),
+        ("13:05", END, "Summary finished! Sent to Priya for review.", "reply to the three Slack threads", Mood.GOOD),
+        ("13:10", START, "Slack threads", "open the oldest thread", Mood.OKAY),
+        ("13:40", END, "All three answered.", None, Mood.GOOD),
         ("17:30", WRAP, "Report drafted, reviewed by lunch. Afternoon meetings ate the rest.", "read Priya's comments", Mood.GOOD),
     ]),
     (5, [
-        ("08:45", NOTE, "Early start. Read Priya's comments: mostly small.", "fix the chart labels", Mood.GOOD),
-        ("09:30", NOTE, "Charts fixed.", "book the dentist (5 min, do it now)", Mood.GREAT),
-        ("09:40", NOTE, "Dentist booked. Tiny win.", "draft the hiring email", Mood.GREAT),
+        ("08:45", START, "Read Priya's comments", "open her email", Mood.GOOD),
+        ("09:30", END, "Mostly small. Chart labels fixed.", "book the dentist (5 min, do it now)", Mood.GREAT),
+        ("09:32", START, "Book the dentist", None, None),
+        ("09:40", END, "Dentist booked. Tiny win.", "draft the hiring email", Mood.GREAT),
+        ("09:45", START, "Hiring email", "write the subject line", Mood.GOOD),
         ("11:00", DRIFT, None, None, None),
-        ("11:20", NOTE, "Drifted into tab cleanup. Fine. Email drafted.", "send it after lunch", Mood.OKAY),
-        ("12:30", BREAK, None, None, None),
+        ("11:20", NOTE, "Drifted into tab cleanup. Fine. Back on the email.", "finish the last paragraph", Mood.OKAY),
+        ("12:25", END, "Email drafted. Sending it after a fresh read.", "send the hiring email", Mood.OKAY),
     ]),
     (4, [
-        ("10:15", NOTE, "Late start, slept badly. Gentle day.", "one small task: file the receipts", Mood.LOW),
-        ("10:45", NOTE, "Receipts filed.", "review the design doc", Mood.OKAY),
-        ("14:00", NOTE, "Design doc reviewed, left 6 comments.", "walk", Mood.OKAY),
+        ("10:15", START, "File the receipts", "find the folder", Mood.LOW),
+        ("10:45", END, "Receipts filed. Late start, slept badly: a gentle day.", "review the design doc", Mood.OKAY),
+        ("10:50", START, "Review the design doc", None, Mood.OKAY),
+        ("14:00", NOTE, "Left 6 comments.", "walk", Mood.OKAY),
         ("14:05", BREAK, "Walk", None, None),
+        ("14:40", END, None, None, Mood.GOOD),
     ]),
     (2, [
-        ("09:20", NOTE, "Back after a day off. Picking up the hiring email.", "send the hiring email", Mood.OKAY),
-        ("09:35", NOTE, "Sent!", "plan the sprint board", Mood.GOOD),
+        ("09:20", START, "Send the hiring email", "reread the draft", Mood.OKAY),
+        ("09:35", END, "Sent!", "plan the sprint board", Mood.GOOD),
+        ("09:40", START, "Plan the sprint board", "list this week's tickets", Mood.GOOD),
         ("11:10", NOTE, "Sprint board planned with the team.", "lunch", Mood.GOOD),
         ("11:15", BREAK, None, None, None),
         ("16:00", DRIFT, None, None, None),
-        ("16:10", NOTE, "Afternoon slump. Did the easy admin instead.", "stop for today", Mood.DRAINED),
+        ("16:10", END, "Afternoon slump. Did the easy admin instead.", "stop for today", Mood.DRAINED),
         ("16:15", WRAP, "Good morning, slow afternoon. That's okay.", "start with the API ticket", Mood.OKAY),
     ]),
     (1, [
-        ("09:00", NOTE, "API ticket: read the code path.", "write the failing test", Mood.GOOD),
+        ("09:00", START, "API ticket", "read the code path", Mood.GOOD),
         ("09:45", NOTE, "Failing test written.", "make it pass", Mood.GREAT),
         ("10:30", NOTE, "Passing! Opened the PR.", "answer review comments when they come", Mood.GREAT),
         ("12:00", BREAK, None, None, None),
-        ("13:00", NOTE, "Review comments answered.", "prepare tomorrow's demo", Mood.GOOD),
+        ("13:00", END, "Review comments answered.", "prepare tomorrow's demo", Mood.GOOD),
     ]),
     (0, [
-        ("09:10", NOTE, "Demo prep: wrote the outline.", "record a dry run", Mood.GOOD),
+        ("09:10", START, "Prepare the demo", "write the outline", Mood.GOOD),
+        ("09:40", NOTE, "Outline written.", "record a dry run", Mood.GOOD),
         ("10:00", DRIFT, None, None, None),
         ("10:05", NOTE, "Caught myself scrolling after 5 min. Dry run recorded.", "send the recording to the team", Mood.OKAY),
     ]),
@@ -114,7 +130,7 @@ async def seed(
     timezone: str | None = None,
     now: datetime | None = None,
 ) -> int:
-    """Log the demo week for the member, up to now, and return how many entries were added."""
+    """Log the demo week for the member, up to now, and return how many entries were added (starts and ends included)."""
     now = now or datetime.now(UTC)
     database = await Database.open(database_path)
     try:
@@ -126,14 +142,16 @@ async def seed(
             await SetTimezone(profiles=profiles).execute(SetTimezoneRequest(user_id=user_id, timezone=timezone))
             timezone = resolve_timezone(timezone)
         clock = ScriptClock(now)
-        log_entry = LogEntry(
+        writers = dict(
             platform=TrustedChannel(channel_id, guild_id),
             entries=entries,
             profiles=profiles,
             achievements=SqlAlchemyAchievementRepository(database.sessions),
+            tasks=SqlAlchemyTaskRepository(database.sessions),
             clock=clock,
             journal_channel_ids=frozenset({channel_id}),
         )
+        log_entry, start_task, end_task = LogEntry(**writers), StartTask(**writers), EndTask(**writers)
         today = local_time(now, timezone).date()
         added = 0
         for days_ago, day in DEMO_WEEK:
@@ -142,9 +160,18 @@ async def seed(
                 if moment > now:
                     continue  # Today's entries only up to now.
                 clock.current = moment
-                await log_entry.execute(
-                    LogEntryRequest(user_id, channel_id, kind, text=text, next_step=next_step, mood=mood)
-                )
+                if kind is START:
+                    await start_task.execute(
+                        StartTaskRequest(user_id, channel_id, title=text or "", first_step=next_step, mood=mood)
+                    )
+                elif kind is END:
+                    await end_task.execute(
+                        EndTaskRequest(user_id, channel_id, done=text, next_step=next_step, mood=mood)
+                    )
+                else:
+                    await log_entry.execute(
+                        LogEntryRequest(user_id, channel_id, kind, text=text, next_step=next_step, mood=mood)
+                    )
                 added += 1
         return added
     finally:
@@ -181,7 +208,7 @@ def main(argv: list[str] | None = None) -> None:
             timezone=args.timezone,
         )
     )
-    print(f"Added {added} demo entries for member {args.user} to {settings.database_path}.")
+    print(f"Added {added} demo entries (with their tasks) for member {args.user} to {settings.database_path}.")
 
 
 if __name__ == "__main__":

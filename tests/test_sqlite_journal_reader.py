@@ -13,6 +13,7 @@ from bot.core.domain.achievements import Achievement
 from bot.core.domain.entry import EntryKind, Mood
 from bot.core.domain.nudges import NUDGES_OFF, NudgeSettings
 from bot.core.domain.rewards import Bonus
+from bot.core.domain.task import NewTask
 from bot.core.ports.driving.queries.journaling import EntryView
 from tests.database import (
     CHANNEL_ID,
@@ -36,7 +37,7 @@ async def journal(a, *entries):
     """Write the entries through the write side and return their IDs."""
     for entry in entries:
         await a.profiles.get_or_create(entry.user_id)
-    return [await a.entries.add(entry) for entry in entries]
+    return [await a.add_entry(entry) for entry in entries]
 
 
 def test_the_read_side_cannot_write(path):
@@ -62,9 +63,9 @@ def test_an_entry_reads_back_as_written(path):
                 bonuses=(Bonus.NEXT_STEP, Bonus.FIRST_TODAY),
             ),
         )
-        return entry_id, await a.reader.entry(user_id=MEMBER_ID, entry_id=entry_id)
+        return entry_id, await a.running_task_id(), await a.reader.entry(user_id=MEMBER_ID, entry_id=entry_id)
 
-    entry_id, view = with_adapters(path, steps)
+    entry_id, task_id, view = with_adapters(path, steps)
     assert view == EntryView(
         entry_id=entry_id,
         channel_id=CHANNEL_ID,
@@ -77,6 +78,8 @@ def test_an_entry_reads_back_as_written(path):
         utc_offset_minutes=-600,
         xp=28,
         bonuses=(Bonus.NEXT_STEP, Bonus.FIRST_TODAY),
+        task_id=task_id,
+        task_title="Write the report",
     )
     assert view.logged_at.tzinfo is UTC
     assert view.local_logged_at.strftime("%Y-%m-%d %H:%M") == "2026-12-18 23:00"
@@ -196,6 +199,35 @@ def test_nudge_candidates_are_members_with_nudges_on_and_their_last_entry(path):
         (MEMBER_ID, CHANNEL_ID, MORNING - timedelta(hours=1)),
         (OTHER_MEMBER_ID, OTHER_CHANNEL_ID, None),
     ]
+
+
+def test_recent_task_titles_are_each_name_once_newest_first(path):
+    async def steps(a):
+        async def task(title, minutes, *, user_id=MEMBER_ID, ended=True):
+            at = MORNING + timedelta(minutes=minutes)
+            await a.profiles.get_or_create(user_id)
+            started = NewTask(user_id=user_id, guild_id=1, channel_id=CHANNEL_ID, title=title, started_at=at)
+            await a.tasks.start(started, new_entry(user_id=user_id, kind=EntryKind.START, text=None, at=at))
+            if ended:
+                running = await a.tasks.running(user_id)
+                end = new_entry(user_id=user_id, kind=EntryKind.END, text=None, at=at + timedelta(minutes=5))
+                await a.tasks.end(running.task_id, end)
+
+        await task("Inbox zero", 0)
+        await task("Write the report", 10)
+        await task("Inbox zero", 20)  # again: once, as its latest
+        await task("Call Sam", 30, ended=False)  # running: still a recent task
+        await task("Someone else's", 40, user_id=OTHER_MEMBER_ID)
+        return (
+            await a.reader.recent_task_titles(MEMBER_ID, limit=20),
+            await a.reader.recent_task_titles(MEMBER_ID, limit=2),
+            await a.reader.recent_task_titles(12345, limit=20),
+        )
+
+    everything, two, nobody = with_adapters(path, steps)
+    assert everything == ["Call Sam", "Inbox zero", "Write the report"]
+    assert two == ["Call Sam", "Inbox zero"]
+    assert nobody == []
 
 
 def test_the_reader_sees_what_is_written_after_it_opened(path):

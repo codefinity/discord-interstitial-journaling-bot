@@ -72,10 +72,11 @@ The bot logs its progress in the terminal. When it is ready, it logs `Serving jo
 
 To check that it works:
 
-1. Open a journal channel in Discord. Its newest message is the bot's card, **Between tasks? Take 30 seconds.**, with **Log a moment**, **Break** and **I drifted**.
-2. Click **Log a moment**, write a line in the form, add a next step and pick a feeling, and send it. The bot shows you, and only you, the receipt: the XP, your level and streak, and your first badges.
-3. Click **Break**. Wait a minute, then click **I'm back** on the receipt and log again: the receipt tells you how long your break lasted.
-4. Type `/today` to see your day as a timeline, and `/settings` to set your timezone.
+1. Open a journal channel in Discord. Its newest message is the bot's card, **What are you working on?**, with **Start a task**, **End task**, **Log a moment**, **Break** and **I drifted**.
+2. Click **Start a task**, name the task and its first step, pick a feeling, and send it. The bot shows you, and only you, the receipt: the XP, your level and streak, and your first badges.
+3. Click **Break**. Wait a minute, then click **I'm back** on the receipt and log a moment: the receipt tells you how long your break lasted.
+4. Click **End task** and send the form: the bot asks whether to start another task.
+5. Type `/today` to see your day as a timeline, and `/settings` to set your timezone.
 
 The bot creates its database, `journal.db`, in the project folder, unless `DATABASE_PATH` says otherwise.
 

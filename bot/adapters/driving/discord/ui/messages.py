@@ -8,15 +8,20 @@ import discord
 
 from bot.core.domain.entry import NEXT_STEP_MAX_LENGTH, TEXT_MAX_LENGTH
 from bot.core.domain.errors import (
+    CannotUndoTask,
     CannotViewChannel,
     DomainError,
     EntryNotFound,
     InvalidNextStep,
     InvalidNudgeSettings,
+    InvalidTaskTitle,
     InvalidText,
+    NoTaskRunning,
     NotAJournalChannel,
+    TaskAlreadyRunning,
     UnknownTimezone,
 )
+from bot.core.domain.task import TITLE_MAX_LENGTH
 
 if TYPE_CHECKING:
     from bot.adapters.driving.discord.client import JournalClient
@@ -52,6 +57,26 @@ def explain(error: DomainError) -> str:
             )
         case InvalidNudgeSettings():
             return "Those nudge settings aren't ones I offer. Please pick them from the menus."
+        case InvalidTaskTitle():
+            return (
+                f"Give your task a name, in one line (up to {TITLE_MAX_LENGTH} characters), or pick a recent "
+                "one. Short is perfect!"
+            )
+        case NoTaskRunning():
+            return (
+                "No task is running (or that one has ended already). Moments, breaks and drifts live inside "
+                "a task: tap **Start a task** to begin one."
+            )
+        case TaskAlreadyRunning(title=title):
+            return (
+                f"You're on **{title}** now: it started after that form opened, so I left it running. "
+                "Tap **Start a task** to switch from it, or **End task** to finish it."
+            )
+        case CannotUndoTask():
+            return (
+                "I kept that one: its task has moved on (something was logged in it, or another task has "
+                "started since). Undo those first if you need to."
+            )
         case _:
             return "I couldn't do that."
 

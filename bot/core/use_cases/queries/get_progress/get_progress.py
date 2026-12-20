@@ -38,4 +38,5 @@ class GetProgress(GetProgressUseCase):
             drifts=totals.drifts,
             active_days=len(totals.active_days),
             first_day=totals.active_days[0] if totals.active_days else None,
+            tasks_done=totals.tasks_done,
         )

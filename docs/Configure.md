@@ -24,7 +24,7 @@ https://discord.com/oauth2/authorize?client_id=APPLICATION_ID&scope=bot+applicat
 
 Choose your server and click **Authorize**. If you will have journal channels in several servers, open the link once for each server.
 
-The link asks for four permissions (the number 84992 at its end) and the `applications.commands` scope, which lets the bot add its slash commands (`/log`, `/break`, `/today` and the others):
+The link asks for four permissions (the number 84992 at its end) and the `applications.commands` scope, which lets the bot add its slash commands (`/start`, `/log`, `/end`, `/today` and the others):
 
 - **View Channels**, to work in the journal channels.
 - **Send Messages** and **Embed Links**, for the card with the journal's buttons that the bot keeps as the newest message of each journal channel, for nudges, for entries members choose to share, and for the short privacy hint it replies with when a member writes there.

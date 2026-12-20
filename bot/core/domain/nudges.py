@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 
 from bot.core.domain.errors import InvalidNudgeSettings
 
-NUDGE_INTERVALS = (30, 45, 60, 90, 120, 180)
+NUDGE_INTERVALS = (15, 30, 45, 60, 90, 120, 180)
 """The intervals offered, in minutes."""
 SNOOZE_MINUTES = (30, 60, 120, 240)
 DEFAULT_START_HOUR = 9

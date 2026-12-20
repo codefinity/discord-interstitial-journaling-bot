@@ -31,56 +31,28 @@ from bot.adapters.driving.discord.ui.settings import (
 from bot.core.domain.entry import EntryKind, Mood
 from bot.core.domain.nudges import NudgeSettings
 from bot.core.ports.driving.queries.settings import GetSettingsRequest
-from tests.discord_fakes import FakeInteraction, FakeMessage, FakeTextChannel, connect
+from tests.discord_fakes import (
+    FakeInteraction,
+    FakeMessage,
+    FakeTextChannel,
+    click,
+    connect,
+    custom_ids,
+    interact,
+    picked,
+    receipt_title,
+    submit,
+    typed,
+)
 from tests.fakes import CHANNEL_ID, HIDDEN_CHANNEL_ID, MEMBER_ID, OTHER_MEMBER_ID, PLAIN_CHANNEL_ID, START, put_entry
+
+# Members are on a task, so moments, breaks and drifts log at once (tests/test_task_flows.py has the task flows).
+pytestmark = pytest.mark.usefixtures("on_task")
 
 
 @pytest.fixture
 def client(platform, store, clock):
     return connect(platform, store, clock, FakeTextChannel(CHANNEL_ID))
-
-
-def interact(client, action, *, user_id=MEMBER_ID, channel_id=CHANNEL_ID, channel=None, message=None):
-    """Run action(interaction) for a member's click, form or command, and return the interaction."""
-    interaction = FakeInteraction(client, user_id, channel_id=channel_id, channel=channel, message=message)
-    asyncio.run(action(interaction))
-    return interaction
-
-
-def click(client, make_button, **kwargs):
-    async def action(interaction):
-        await make_button().callback(interaction)
-
-    return interact(client, action, **kwargs)
-
-
-def submit(client, make_modal, fill, **kwargs):
-    """Fill a form as the member would, and send it."""
-
-    async def action(interaction):
-        modal = make_modal()
-        fill(modal)
-        await modal.on_submit(interaction)
-
-    return interact(client, action, **kwargs)
-
-
-def typed(text_input, value):
-    text_input._value = value
-
-
-def picked(select, *values):
-    select._values = list(values)
-
-
-def receipt_title(interaction):
-    [(_, sent)] = interaction.followup.sent
-    assert sent["ephemeral"] is True
-    return sent["embed"].title
-
-
-def custom_ids(view):
-    return [item.custom_id for item in view.children]
 
 
 # --- The bot only works in journal channels ---------------------------------------------
@@ -341,7 +313,8 @@ def test_export_sends_a_markdown_file(client, store):
     assert "1 entries" in content
     assert sent["file"].filename.endswith(".md")
     text = sent["file"].fp.read().decode("utf-8")
-    assert "Line one\n  Line two" in text
+    assert "- \N{BLACK RIGHT-POINTING TRIANGLE} **Write the report** (started earlier)\n" in text
+    assert "  - **09:00** \N{MEMO} Line one\n    Line two" in text  # nested under its task
 
 
 def test_an_empty_journal_has_nothing_to_export(client):
@@ -428,7 +401,7 @@ def test_an_unexpected_error_is_reported_kindly(client):
         raise RuntimeError("database is on fire")
 
     client.use_cases.log_entry.execute = broken
-    interaction = click(client, lambda: LogButton(EntryKind.DRIFT))
+    interaction = click(client, lambda: LogButton(EntryKind.BREAK))  # one tap: it logs at once
     assert "Something went wrong on my side" in interaction.replies()[0]
 
 

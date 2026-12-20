@@ -8,6 +8,7 @@ from bot.core.domain.entry import Entry, EntryKind, Mood, NewEntry
 from bot.core.domain.nudges import NudgeSettings
 from bot.core.domain.profile import Profile
 from bot.core.domain.rewards import Bonus
+from bot.core.domain.task import Task
 from bot.core.ports.driven.achievement_repository import AchievementRepository
 from bot.core.ports.driven.chat_platform import ChannelInfo, ChatPlatform
 from bot.core.ports.driven.clock import Clock
@@ -20,7 +21,8 @@ from bot.core.ports.driven.journal_reader import (
     ProfileRecord,
 )
 from bot.core.ports.driven.profile_repository import ProfileRepository
-from bot.core.ports.driving.queries.journaling import EntryView
+from bot.core.ports.driven.task_repository import TaskRepository
+from bot.core.ports.driving.queries.journaling import EntryView, TaskView
 
 GUILD_ID = 1
 OTHER_GUILD_ID = 2
@@ -78,14 +80,16 @@ class FakeChatPlatform(ChatPlatform):
         )
 
 
-class FakeStore(EntryRepository, ProfileRepository, AchievementRepository, JournalReader):
+class FakeStore(EntryRepository, ProfileRepository, AchievementRepository, TaskRepository, JournalReader):
     """The database as dictionaries, behind both the write side's ports and the read side's."""
 
     def __init__(self) -> None:
         self.entries: dict[int, NewEntry] = {}
         self.profiles: dict[int, Profile] = {}
         self.badges: dict[tuple[int, Achievement], tuple[int | None, int, datetime]] = {}  # -> entry, xp, when
+        self.tasks: dict[int, Task] = {}
         self._last_id = 0
+        self._last_task_id = 0
 
     # --- Write side: entries ---
 
@@ -109,6 +113,51 @@ class FakeStore(EntryRepository, ProfileRepository, AchievementRepository, Journ
         for key, (badge_entry, xp, at) in list(self.badges.items()):
             if badge_entry == entry_id:
                 self.badges[key] = (None, xp, at)
+        return True
+
+    # --- Write side: tasks ---
+
+    async def running(self, user_id):
+        return next((task for task in self.tasks.values() if task.user_id == user_id and task.running), None)
+
+    async def start(self, task, entry):
+        assert task.user_id in self.profiles, "the database refuses a task without a profile"
+        if await self.running(task.user_id) is not None:
+            return None  # the unique index on a member's running task
+        self._last_task_id += 1
+        self.tasks[self._last_task_id] = Task(
+            task_id=self._last_task_id,
+            user_id=task.user_id,
+            title=task.title,
+            started_at=task.started_at,
+            ended_at=None,
+        )
+        return await self.add(replace(entry, task_id=self._last_task_id))
+
+    async def end(self, task_id, entry):
+        task = self.tasks.get(task_id)
+        if task is None or not task.running:
+            return None
+        self.tasks[task_id] = replace(task, ended_at=entry.logged_at)
+        return await self.add(replace(entry, task_id=task_id))
+
+    async def count_entries(self, task_id):
+        return sum(1 for entry in self.entries.values() if entry.task_id == task_id)
+
+    async def delete_task(self, task_id):
+        if self.tasks.pop(task_id, None) is None:
+            return False
+        for entry_id in [i for i, entry in self.entries.items() if entry.task_id == task_id]:
+            await self.delete(entry_id)  # ON DELETE CASCADE
+        return True
+
+    async def reopen(self, task_id, *, end_entry_id):
+        task = self.tasks.get(task_id)
+        end = self.entries.get(end_entry_id)
+        if task is None or end is None or end.task_id != task_id or await self.running(task.user_id) is not None:
+            return False
+        await self.delete(end_entry_id)
+        self.tasks[task_id] = replace(task, ended_at=None)
         return True
 
     async def counts(self, user_id, *, day):
@@ -156,6 +205,8 @@ class FakeStore(EntryRepository, ProfileRepository, AchievementRepository, Journ
     async def erase(self, user_id):
         for entry_id in self._ids_of(user_id):
             del self.entries[entry_id]
+        for task_id in [i for i, task in self.tasks.items() if task.user_id == user_id]:
+            del self.tasks[task_id]
         for key in [key for key in self.badges if key[0] == user_id]:
             del self.badges[key]
         self.profiles.pop(user_id, None)
@@ -175,25 +226,37 @@ class FakeStore(EntryRepository, ProfileRepository, AchievementRepository, Journ
 
     async def entry(self, *, user_id, entry_id):
         entry = self.entries.get(entry_id)
-        return _view(entry_id, entry) if entry is not None and entry.user_id == user_id else None
+        return self._view(entry_id) if entry is not None and entry.user_id == user_id else None
 
     async def entry_before(self, *, user_id, entry_id):
         before = [i for i in self._ids_of(user_id) if i < entry_id]
-        return _view(before[-1], self.entries[before[-1]]) if before else None
+        return self._view(before[-1]) if before else None
 
     async def latest_entry(self, user_id):
         mine = self._ids_of(user_id)
-        return _view(mine[-1], self.entries[mine[-1]]) if mine else None
+        return self._view(mine[-1]) if mine else None
 
     async def entries_between(self, user_id, first_day, last_day):
-        return [
-            _view(i, self.entries[i])
-            for i in self._ids_of(user_id)
-            if first_day <= self.entries[i].local_day <= last_day
-        ]
+        return [self._view(i) for i in self._ids_of(user_id) if first_day <= self.entries[i].local_day <= last_day]
 
     async def all_entries(self, user_id):
-        return [_view(i, self.entries[i]) for i in self._ids_of(user_id)]
+        return [self._view(i) for i in self._ids_of(user_id)]
+
+    async def running_task(self, user_id):
+        task = await self.running(user_id)
+        return self._task_view(task.task_id) if task is not None else None
+
+    async def task(self, *, user_id, task_id):
+        task = self.tasks.get(task_id)
+        return self._task_view(task_id) if task is not None and task.user_id == user_id else None
+
+    async def recent_task_titles(self, user_id, *, limit):
+        mine = sorted(
+            (task for task in self.tasks.values() if task.user_id == user_id),
+            key=lambda task: (task.started_at, task.task_id),
+            reverse=True,
+        )
+        return list(dict.fromkeys(task.title for task in mine))[:limit]
 
     async def achievements(self, user_id):
         records = [
@@ -214,6 +277,7 @@ class FakeStore(EntryRepository, ProfileRepository, AchievementRepository, Journ
             breaks=sum(1 for e in mine if e.kind is EntryKind.BREAK),
             active_days=tuple(sorted({e.local_day for e in mine})),
             entries_today=sum(1 for e in mine if e.local_day == today),
+            tasks_done=sum(1 for e in mine if e.kind is EntryKind.END),
         )
 
     async def profile(self, user_id):
@@ -234,6 +298,26 @@ class FakeStore(EntryRepository, ProfileRepository, AchievementRepository, Journ
     def _ids_of(self, user_id: int) -> list[int]:
         return sorted(i for i, entry in self.entries.items() if entry.user_id == user_id)
 
+    def _view(self, entry_id: int) -> EntryView:
+        entry = self.entries[entry_id]
+        task = self.tasks.get(entry.task_id) if entry.task_id is not None else None
+        return replace(_view(entry_id, entry), task_title=task.title if task is not None else None)
+
+    def _task_view(self, task_id: int) -> TaskView:
+        task = self.tasks[task_id]
+        mine = [(i, e) for i, e in sorted(self.entries.items()) if e.task_id == task_id]
+        steps = [e.next_step for _, e in mine if e.next_step is not None and e.kind is not EntryKind.END]
+        return TaskView(
+            task_id=task_id,
+            title=task.title,
+            started_at=task.started_at,
+            ended_at=task.ended_at,
+            moments=sum(1 for _, e in mine if e.kind is EntryKind.NOTE),
+            breaks=sum(1 for _, e in mine if e.kind is EntryKind.BREAK),
+            drifts=sum(1 for _, e in mine if e.kind is EntryKind.DRIFT),
+            next_step=steps[-1] if steps else None,
+        )
+
 
 def _entity(entry_id: int, entry: NewEntry) -> Entry:
     return Entry(
@@ -245,6 +329,7 @@ def _entity(entry_id: int, entry: NewEntry) -> Entry:
         mood=entry.mood,
         logged_at=entry.logged_at,
         local_day=entry.local_day,
+        task_id=entry.task_id,
     )
 
 
@@ -261,6 +346,7 @@ def _view(entry_id: int, entry: NewEntry) -> EntryView:
         utc_offset_minutes=entry.utc_offset_minutes,
         xp=entry.xp,
         bonuses=entry.bonuses,
+        task_id=entry.task_id,
     )
 
 
@@ -288,9 +374,17 @@ def put_entry(
     offset_minutes: int = 0,
     xp: int = 10,
     bonuses: tuple[Bonus, ...] = (),
+    task_id: int | None = None,
 ) -> int:
-    """Put an entry straight in the store, as if logged at that time, and return its ID."""
+    """Put an entry straight in the store, as if logged at that time, and return its ID.
+
+    A moment, a break or a drift goes in the member's running task, or in a new
+    one (with no start entry) if none runs, unless task_id names one.
+    """
     store.profiles.setdefault(user_id, Profile(user_id=user_id))
+    if task_id is None and kind.in_task:
+        running = next((t for t in store.tasks.values() if t.user_id == user_id and t.running), None)
+        task_id = running.task_id if running is not None else put_task(store, user_id=user_id, at=at)
     store._last_id += 1
     store.entries[store._last_id] = NewEntry(
         user_id=user_id,
@@ -305,8 +399,25 @@ def put_entry(
         utc_offset_minutes=offset_minutes,
         xp=xp,
         bonuses=bonuses,
+        task_id=task_id,
     )
     return store._last_id
+
+
+def put_task(
+    store: FakeStore,
+    *,
+    user_id: int = MEMBER_ID,
+    title: str = "Write the report",
+    at: datetime = START,
+    ended_at: datetime | None = None,
+) -> int:
+    """Put a task straight in the store, without its start entry, and return its ID: running unless ended_at."""
+    store._last_task_id += 1
+    store.tasks[store._last_task_id] = Task(
+        task_id=store._last_task_id, user_id=user_id, title=title, started_at=at, ended_at=ended_at
+    )
+    return store._last_task_id
 
 
 def nudges_every(minutes: int | None, start_hour: int = 9, end_hour: int = 18) -> NudgeSettings:

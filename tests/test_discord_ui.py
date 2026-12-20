@@ -2,6 +2,7 @@
 
 import asyncio
 import re
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 
@@ -13,9 +14,12 @@ from bot.adapters.driving.discord.client import COMMANDS, DYNAMIC_ITEMS
 from bot.adapters.driving.discord.ui import theme
 from bot.adapters.driving.discord.ui.channel_card import ChannelCards, is_card
 from bot.adapters.driving.discord.ui.hints import LogHints
-from bot.adapters.driving.discord.ui.home import card_embed, card_view, home_embed, home_view
+from bot.adapters.driving.discord.ui.home import card_embed, card_view, home_embed, home_view, session_embed
 from bot.adapters.driving.discord.ui.journal import (
+    EndTaskModal,
     LogModal,
+    DriftModal,
+    StartTaskModal,
     WrapModal,
     day_embed,
     day_view,
@@ -24,6 +28,7 @@ from bot.adapters.driving.discord.ui.journal import (
     receipt_embed,
     receipt_view,
     time_line,
+    timeline,
 )
 from bot.adapters.driving.discord.ui.messages import explain
 from bot.adapters.driving.discord.ui.nudges import nudge_view
@@ -43,7 +48,8 @@ from bot.core.domain.entry import NEXT_STEP_MAX_LENGTH, TEXT_MAX_LENGTH, EntryKi
 from bot.core.domain.nudges import NUDGES_OFF, NudgeSettings
 from bot.core.domain.rewards import Bonus, level_for
 from bot.core.domain.streaks import Streak
-from bot.core.ports.driving.queries.journaling import DayView, EntryReceipt, EntryView, LogPrompt, Progress
+from bot.core.domain.task import TITLE_MAX_LENGTH
+from bot.core.ports.driving.queries.journaling import DayView, EntryReceipt, EntryView, LogPrompt, Progress, TaskView
 from bot.core.ports.driving.queries.review import DaySummary, JournalExport, ProgressCard, UnlockedAchievement, WeekView
 from bot.core.ports.driving.queries.settings import SettingsView
 from tests.discord_fakes import FakeClient, FakeInteraction, FakeTextChannel
@@ -52,9 +58,34 @@ NOW = datetime(2026, 12, 19, 9, 0, tzinfo=UTC)
 TODAY = NOW.date()
 LONGEST = "W" * TEXT_MAX_LENGTH
 LONGEST_STEP = "S" * NEXT_STEP_MAX_LENGTH
+LONGEST_TITLE = "T" * TITLE_MAX_LENGTH
 
 
-def entry(entry_id=1, *, kind=EntryKind.NOTE, text=LONGEST, next_step=LONGEST_STEP, mood=Mood.GREAT, at=NOW, offset=0):
+def task(task_id=1, *, title=LONGEST_TITLE, started_at=NOW - timedelta(hours=1), ended_at=None, logs=99_999):
+    return TaskView(
+        task_id=task_id,
+        title=title,
+        started_at=started_at,
+        ended_at=ended_at,
+        moments=logs,
+        breaks=logs,
+        drifts=logs,
+        next_step=LONGEST_STEP,
+    )
+
+
+def entry(
+    entry_id=1,
+    *,
+    kind=EntryKind.NOTE,
+    text=LONGEST,
+    next_step=LONGEST_STEP,
+    mood=Mood.GREAT,
+    at=NOW,
+    offset=0,
+    task_id=None,
+    task_title=None,
+):
     return EntryView(
         entry_id=entry_id,
         channel_id=10,
@@ -67,6 +98,8 @@ def entry(entry_id=1, *, kind=EntryKind.NOTE, text=LONGEST, next_step=LONGEST_ST
         utc_offset_minutes=offset,
         xp=999_999,
         bonuses=tuple(Bonus),
+        task_id=task_id,
+        task_title=task_title,
     )
 
 
@@ -106,6 +139,9 @@ def check_modal(modal: discord.ui.Modal) -> None:
         component = label.component
         if isinstance(component, discord.ui.TextInput):
             assert len(component.placeholder or "") <= 100
+        elif isinstance(component, discord.ui.RadioGroup):
+            assert 2 <= len(component.options) <= 10
+            assert all(len(option.label) <= 100 and len(option.value) <= 100 for option in component.options)
         else:
             assert 1 <= len(component.options) <= 25
             assert all(len(option.label) <= 100 for option in component.options)
@@ -131,7 +167,8 @@ def all_subclasses(cls):
 
 @pytest.mark.parametrize("error_type", list(all_subclasses(errors.DomainError)))
 def test_every_refusal_is_explained_in_its_own_words(error_type):
-    error = error_type("Narnia") if error_type is errors.UnknownTimezone else error_type()
+    named = {errors.UnknownTimezone: "Narnia", errors.TaskAlreadyRunning: "Write the report"}
+    error = error_type(named[error_type]) if error_type in named else error_type()
     assert explain(error) != explain(errors.DomainError())
 
 
@@ -140,7 +177,7 @@ def test_every_refusal_is_explained_in_its_own_words(error_type):
     [
         (None, "Your very first entry"),
         (entry(kind=EntryKind.BREAK, at=NOW - timedelta(minutes=18)), "Your break lasted **18 min**"),
-        (entry(kind=EntryKind.DRIFT, at=NOW - timedelta(minutes=7)), "Back on track after **7 min**"),
+        (entry(kind=EntryKind.DRIFT, at=NOW - timedelta(minutes=7)), "**7 min** since your last entry"),
         (entry(at=NOW - timedelta(minutes=42)), "**42 min** since your last entry"),
         (entry(at=NOW - timedelta(days=1)), "First entry of the day"),
         (entry(at=NOW - timedelta(days=4)), "It's been 4 days"),
@@ -155,7 +192,7 @@ def test_the_receipt_makes_time_visible(previous, expected):
     [
         (LogPrompt(last=None, first_today=True, since_last=None), "First check-in today"),
         (LogPrompt(last=entry(kind=EntryKind.BREAK), first_today=False, since_last=timedelta(minutes=12)), "Welcome back from your break"),
-        (LogPrompt(last=entry(kind=EntryKind.DRIFT), first_today=False, since_last=timedelta(minutes=3)), "Back on track"),
+        (LogPrompt(last=entry(kind=EntryKind.DRIFT), first_today=False, since_last=timedelta(minutes=3)), "Log a moment"),
         (LogPrompt(last=entry(), first_today=False, since_last=timedelta(minutes=30)), "Log a moment"),
     ],
 )
@@ -209,21 +246,119 @@ def test_the_biggest_receipt_fits():
 @pytest.mark.parametrize("kind", list(EntryKind))
 def test_every_kind_of_receipt_fits(kind):
     text = None if not kind.needs_text else "Done"
-    receipt = EntryReceipt(entry(kind=kind, text=text, next_step=None, mood=None), None, (), progress(0, Streak(0, 0, False, False)), False, False, True)
+    ended = NOW if kind is EntryKind.END else None
+    receipt = EntryReceipt(
+        entry(kind=kind, text=text, next_step=None, mood=None, task_id=1 if kind.in_task else None),
+        None,
+        (),
+        progress(0, Streak(0, 0, False, False)),
+        False,
+        False,
+        True,
+        task=task(ended_at=ended, logs=0) if kind.in_task else None,
+    )
     check_limits(receipt_embed(receipt))
     view = run(lambda: receipt_view(receipt))
     check_view(view)
-    assert ("journal:share:1" in [item.custom_id for item in view.children]) == (text is not None)
+    shared = text is not None or kind in (EntryKind.START, EntryKind.END)
+    assert ("journal:share:1" in [item.custom_id for item in view.children]) == shared
+
+
+@pytest.mark.parametrize("kind", [EntryKind.START, EntryKind.NOTE, EntryKind.BREAK, EntryKind.DRIFT, EntryKind.END])
+def test_the_biggest_receipt_in_a_task_fits(kind):
+    receipt = EntryReceipt(
+        entry=entry(kind=kind, task_id=1, task_title=LONGEST_TITLE),
+        previous=entry(at=NOW - timedelta(minutes=5)),
+        unlocked=tuple(Achievement),
+        progress=progress(),
+        level_up=True,
+        first_ever=True,
+        timezone_set=False,
+        task=task(ended_at=NOW if kind is EntryKind.END else None),
+    )
+    check_limits(receipt_embed(receipt))
+    check_limits(receipt_embed(receipt, asking_next=False))
+    check_view(run(lambda: receipt_view(receipt)))
+    check_view(run(lambda: receipt_view(receipt, asking_next=False)))
+
+
+def test_a_task_end_asks_whether_to_start_another():
+    receipt = EntryReceipt(
+        entry(kind=EntryKind.END, task_id=1), None, (), progress(), False, False, True, task=task(ended_at=NOW)
+    )
+    asking = run(lambda: receipt_view(receipt))
+    assert [item.custom_id for item in asking.children if item.row == 0] == ["journal:log:start", "journal:later:1"]
+    assert "**Start another task?**" in receipt_embed(receipt).description
+    later = run(lambda: receipt_view(receipt, asking_next=False))
+    assert "journal:later:1" not in [item.custom_id for item in later.children]
+    assert "Start another task?" not in receipt_embed(receipt, asking_next=False).description
+
+
+def test_a_moment_in_a_running_task_offers_what_can_come_next_and_the_end():
+    receipt = EntryReceipt(entry(task_id=1), None, (), progress(), False, False, True, task=task())
+    view = run(lambda: receipt_view(receipt))
+    first_row = [item.custom_id for item in view.children if item.row == 0]
+    assert first_row == ["journal:log:note", "journal:log:break", "journal:log:drift", "journal:log:end"]
+    check_view(view)
+    assert f"{theme.START_EMOJI} {LONGEST_TITLE} \N{MIDDLE DOT} 1h in" in receipt_embed(receipt).description
+
+
+def test_a_switch_receipt_says_which_task_ended_and_counts_its_xp():
+    ended = task(1, title="Prepare the demo", ended_at=NOW, logs=2)
+    end = entry(1, kind=EntryKind.END, text=None, next_step=None, mood=None, task_id=1, task_title="Prepare the demo")
+    end = replace(end, xp=15, bonuses=())
+    start = replace(entry(2, kind=EntryKind.START, text=None, task_id=2, task_title="Write"), xp=10, bonuses=())
+    receipt = EntryReceipt(
+        start, end, (), progress(), False, False, True, task=task(2, title="Write"), switched_from=ended
+    )
+    embed = receipt_embed(receipt)
+    assert f"{theme.DONE_EMOJI} Done: **Prepare the demo** \N{MIDDLE DOT} 1h" in embed.description
+    assert "since your last entry" not in embed.description
+    assert embed.fields[0].name == f"{theme.XP_EMOJI} +25 XP (Task done +15)"
+
+
+def test_the_largest_switch_receipt_fits():
+    end = entry(1, kind=EntryKind.END, task_id=1, task_title=LONGEST_TITLE)
+    start = entry(2, kind=EntryKind.START, task_id=2, task_title=LONGEST_TITLE)
+    receipt = EntryReceipt(
+        start, end, tuple(Achievement), progress(), True, False, False, task=task(2), switched_from=task(1, ended_at=NOW)
+    )
+    check_limits(receipt_embed(receipt))
+    check_view(run(lambda: receipt_view(receipt)))
 
 
 def test_a_huge_day_fits_and_keeps_the_newest_entries():
     entries = tuple(entry(n, at=NOW + timedelta(minutes=n)) for n in range(1, 301))
-    view = DayView(day=TODAY, today=TODAY, entries=entries, progress=progress())
+    view = DayView(day=TODAY, today=TODAY, entries=entries, progress=progress(), running_task=task())
     embed = day_embed(view)
     check_limits(embed)
     assert "earlier lines" in embed.description
     assert theme.ts(entries[-1].logged_at) in embed.description
     check_view(run(lambda: day_view(view)))
+
+
+def test_the_timeline_groups_logs_under_their_task():
+    entries = (
+        entry(1, kind=EntryKind.NOTE, text="Carried on", next_step=None, mood=None, task_id=7, task_title="Old task"),
+        entry(2, kind=EntryKind.END, text=None, next_step=None, mood=None, at=NOW + timedelta(minutes=5), task_id=7, task_title="Old task"),
+        entry(3, kind=EntryKind.START, text=None, next_step=None, mood=None, at=NOW + timedelta(minutes=6), task_id=8, task_title="Inbox"),
+        entry(4, kind=EntryKind.BREAK, text=None, next_step=None, mood=None, at=NOW + timedelta(minutes=10), task_id=8, task_title="Inbox"),
+        entry(5, kind=EntryKind.END, text="Zero!", next_step=None, mood=None, at=NOW + timedelta(minutes=36), task_id=8, task_title="Inbox"),
+    )
+    lines = [line for line in timeline(entries) if "\N{PRESENTATION FORM FOR VERTICAL TWO DOT LEADER}" not in line]
+    assert lines[0] == f"{theme.START_EMOJI} **Old task** *(started earlier)*"
+    assert lines[1].startswith("\N{EM SPACE}\N{EM SPACE}") and "Carried on" in lines[1]
+    assert lines[2].endswith(f"{theme.DONE_EMOJI} Done")
+    assert lines[3].endswith(f"{theme.START_EMOJI} **Inbox**")
+    assert lines[4].startswith("\N{EM SPACE}\N{EM SPACE}") and "*Break*" in lines[4]
+    assert lines[5].endswith("Done (30 min): Zero!")
+
+
+def test_the_day_offers_the_task_buttons_that_fit():
+    running = run(lambda: day_view(DayView(day=TODAY, today=TODAY, entries=(), progress=progress(), running_task=task())))
+    assert {"journal:log:note", "journal:log:end"} <= {item.custom_id for item in running.children}
+    idle = run(lambda: day_view(DayView(day=TODAY, today=TODAY, entries=(), progress=progress())))
+    assert "journal:log:start" in [item.custom_id for item in idle.children]
 
 
 def test_fit_lines_keeps_everything_that_fits():
@@ -280,6 +415,16 @@ def test_settings_cards_fit():
 def test_the_card_the_home_and_nudges_fit():
     check_limits(card_embed())
     check_view(run(card_view))
+    check_limits(session_embed(LogPrompt(last=None, first_today=True, since_last=None)))
+    for kind in (EntryKind.BREAK, EntryKind.DRIFT):
+        longest = LogPrompt(
+            last=entry(kind=kind, task_id=1),
+            first_today=False,
+            since_last=timedelta(days=9),
+            task=task(),
+            on_task_for=timedelta(days=9),
+        )
+        check_limits(session_embed(longest))
     interaction = FakeInteraction(FakeClient(), 1)
     check_limits(home_embed(interaction))
     check_view(run(home_view))
@@ -290,12 +435,57 @@ def test_every_form_fits():
     settings = SettingsView("UTC", NOW, NudgeSettings(60), 1, None)
     for make in (
         lambda: LogModal(1, LogPrompt(last=entry(), first_today=False, since_last=timedelta(minutes=5))),
+        lambda: LogModal(
+            1, LogPrompt(entry(), False, timedelta(minutes=5), task=task(), on_task_for=timedelta(hours=30))
+        ),
+        lambda: StartTaskModal(1, LogPrompt(last=entry(kind=EntryKind.END), first_today=False, since_last=None)),
+        lambda: StartTaskModal(1, LogPrompt(last=None, first_today=True, since_last=None), asked=True),
+        lambda: StartTaskModal(
+            1,
+            LogPrompt(last=entry(), first_today=False, since_last=None, task=task(), on_task_for=timedelta(hours=26)),
+        ),
+        lambda: StartTaskModal(  # more recent tasks than a menu holds, each with the longest name
+            1,
+            LogPrompt(
+                last=entry(kind=EntryKind.END),
+                first_today=False,
+                since_last=None,
+                task=task(),
+                on_task_for=timedelta(hours=26),
+                recent_tasks=tuple(f"{n:02d}{LONGEST_TITLE}"[:TITLE_MAX_LENGTH] for n in range(30)),
+            ),
+        ),
+        lambda: EndTaskModal(1, task(), timedelta(hours=3, minutes=7)),
+        lambda: EndTaskModal(1, task(title="Short"), None),
+        lambda: DriftModal(1, LogPrompt(last=entry(), first_today=False, since_last=None)),
+        lambda: DriftModal(1, LogPrompt(last=None, first_today=True, since_last=None)),
         lambda: WrapModal(1),
         lambda: ReflectModal(1),
         lambda: TimezoneModal(Show.EDIT, "Asia/Kolkata"),
         lambda: NudgeModal(Show.EDIT, settings),
     ):
         check_modal(run(make))
+
+
+def test_every_mood_is_one_tap_on_radio_buttons():
+    fresh = LogPrompt(last=None, first_today=True, since_last=None)
+    forms = [
+        run(lambda: StartTaskModal(1, fresh)),
+        run(lambda: EndTaskModal(1, task(title="Short"), None)),
+        run(lambda: LogModal(1, fresh)),
+        run(lambda: DriftModal(1, fresh)),
+        run(lambda: WrapModal(1)),
+    ]
+    for form in forms:
+        [feeling] = [label for label in form.children if label.text == "How do you feel?"]
+        choice = feeling.component
+        assert isinstance(choice, discord.ui.RadioGroup) and choice.required is False
+        assert [option.label for option in choice.options] == [
+            f"{theme.MOOD_EMOJI[mood]} {theme.MOOD_LABEL[mood].capitalize()}" for mood in reversed(Mood)
+        ]
+        payload = form.to_dict()  # what Discord receives
+        [radio] = [row["component"] for row in payload["components"] if row["component"]["type"] == 21]
+        assert len(radio["options"]) == 5 and radio["required"] is False
 
 
 # --- Commands and buttons ---------------------------------------------------------------------
@@ -331,6 +521,28 @@ def test_the_export_is_readable_markdown_on_the_members_clock():
     assert "- **14:30** \N{MEMO} Wrote the intro\n  and the outline\n  - \N{DIRECT HIT} Next: email Sam" in text
     assert "- **15:10** \N{HOT BEVERAGE} Break" in text
     assert "## Sunday, December 20, 2026" in text
+
+
+def test_the_export_nests_each_tasks_logs_under_its_start():
+    in_task = dict(task_id=4, task_title="Write the report", mood=None, offset=330)
+    export = JournalExport(
+        timezone="Asia/Kolkata",
+        entries=(
+            entry(1, kind=EntryKind.START, text=None, next_step="open the doc", **in_task),
+            entry(2, text="Intro done", next_step=None, at=NOW + timedelta(minutes=20), **in_task),
+            entry(3, kind=EntryKind.END, text="Drafted", next_step="email Sam", at=NOW + timedelta(minutes=50), **in_task),
+            entry(4, kind=EntryKind.WRAP, text="Good day", next_step=None, mood=None, at=NOW + timedelta(hours=8), offset=330),
+        ),
+    )
+    text = export_markdown(export, TODAY)
+    assert (
+        f"- **14:30** {theme.START_EMOJI} Started: **Write the report**\n"
+        "  - \N{DIRECT HIT} First step: open the doc\n"
+        "  - **14:50** \N{MEMO} Intro done\n"
+        f"  - **15:20** {theme.DONE_EMOJI} Done (50 min): Drafted\n"
+        "    - \N{DIRECT HIT} Next: email Sam\n"
+        "- **22:30** \N{CRESCENT MOON} Good day"
+    ) in text
 
 
 # --- The channel card and the privacy hint ----------------------------------------------------

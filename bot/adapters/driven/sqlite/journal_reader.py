@@ -26,14 +26,16 @@ from bot.core.ports.driven.journal_reader import (
     NudgeCandidate,
     ProfileRecord,
 )
-from bot.core.ports.driving.queries.journaling import EntryView
+from bot.core.ports.driving.queries.journaling import EntryView, TaskView
 
 # Column order matches EntryView's fields; _to_entry relies on it.
 _ENTRY_SQL = """
 SELECT
     e.id, e.channel_id, e.kind, e.text, e.next_step, e.mood,
-    e.logged_at, e.local_day, e.utc_offset_minutes, e.xp, e.bonuses
+    e.logged_at, e.local_day, e.utc_offset_minutes, e.xp, e.bonuses,
+    e.task_id, t.title
 FROM entries AS e
+LEFT JOIN tasks AS t ON t.id = e.task_id
 """
 _ONE_SQL = _ENTRY_SQL + "WHERE e.id = :entry_id AND e.user_id = :user_id"
 _BEFORE_SQL = _ENTRY_SQL + "WHERE e.user_id = :user_id AND e.id < :entry_id\nORDER BY e.id DESC\nLIMIT 1"
@@ -42,6 +44,33 @@ _BETWEEN_SQL = (
     _ENTRY_SQL + "WHERE e.user_id = :user_id AND e.local_day BETWEEN :first_day AND :last_day\nORDER BY e.id"
 )
 _ALL_SQL = _ENTRY_SQL + "WHERE e.user_id = :user_id\nORDER BY e.id"
+
+# Column order matches TaskView's fields; _to_task relies on it.
+_TASK_SQL = """
+SELECT
+    t.id, t.title, t.started_at, t.ended_at,
+    COALESCE(SUM(e.kind = 'note'), 0),
+    COALESCE(SUM(e.kind = 'break'), 0),
+    COALESCE(SUM(e.kind = 'drift'), 0),
+    (
+        SELECT s.next_step FROM entries AS s
+        WHERE s.task_id = t.id AND s.kind <> 'end' AND s.next_step IS NOT NULL
+        ORDER BY s.id DESC
+        LIMIT 1
+    )
+FROM tasks AS t
+LEFT JOIN entries AS e ON e.task_id = t.id
+"""
+_ONE_TASK_SQL = _TASK_SQL + "WHERE t.id = :task_id AND t.user_id = :user_id\nGROUP BY t.id"
+_RUNNING_TASK_SQL = _TASK_SQL + "WHERE t.user_id = :user_id AND t.ended_at IS NULL\nGROUP BY t.id"
+_RECENT_TITLES_SQL = """
+SELECT t.title
+FROM tasks AS t
+WHERE t.user_id = :user_id
+GROUP BY t.title
+ORDER BY MAX(t.started_at) DESC, MAX(t.id) DESC
+LIMIT :limit
+"""
 
 _ACHIEVEMENTS_SQL = """
 SELECT a.code, a.unlocked_at, a.entry_id, a.xp
@@ -58,7 +87,8 @@ SELECT
     COUNT(e.next_step),
     COALESCE(SUM(e.kind = 'drift'), 0),
     COALESCE(SUM(e.kind = 'break'), 0),
-    COALESCE(SUM(e.local_day = :today), 0)
+    COALESCE(SUM(e.local_day = :today), 0),
+    COALESCE(SUM(e.kind = 'end'), 0)
 FROM entries AS e
 WHERE e.user_id = :user_id
 """
@@ -124,6 +154,16 @@ class SqliteJournalReader(JournalReader):
     async def all_entries(self, user_id: int) -> list[EntryView]:
         return await self._entries(_ALL_SQL, {"user_id": user_id})
 
+    async def running_task(self, user_id: int) -> TaskView | None:
+        return await self._one_task(_RUNNING_TASK_SQL, {"user_id": user_id})
+
+    async def task(self, *, user_id: int, task_id: int) -> TaskView | None:
+        return await self._one_task(_ONE_TASK_SQL, {"user_id": user_id, "task_id": task_id})
+
+    async def recent_task_titles(self, user_id: int, *, limit: int) -> list[str]:
+        async with self._db.execute(_RECENT_TITLES_SQL, {"user_id": user_id, "limit": limit}) as cursor:
+            return [title for (title,) in await cursor.fetchall()]
+
     async def achievements(self, user_id: int) -> list[AchievementRecord]:
         async with self._db.execute(_ACHIEVEMENTS_SQL, {"user_id": user_id}) as cursor:
             rows = await cursor.fetchall()
@@ -138,7 +178,7 @@ class SqliteJournalReader(JournalReader):
     async def totals(self, user_id: int, *, today: date) -> JournalTotals:
         parameters = {"user_id": user_id, "today": today.isoformat()}
         async with self._db.execute(_TOTALS_SQL, parameters) as cursor:
-            entries, xp, next_steps, drifts, breaks, entries_today = await cursor.fetchone()
+            entries, xp, next_steps, drifts, breaks, entries_today, tasks_done = await cursor.fetchone()
         async with self._db.execute(_ACTIVE_DAYS_SQL, {"user_id": user_id}) as cursor:
             active_days = tuple(date.fromisoformat(day) for (day,) in await cursor.fetchall())
         return JournalTotals(
@@ -149,6 +189,7 @@ class SqliteJournalReader(JournalReader):
             breaks=breaks,
             active_days=active_days,
             entries_today=entries_today,
+            tasks_done=tasks_done,
         )
 
     async def profile(self, user_id: int) -> ProfileRecord | None:
@@ -178,6 +219,11 @@ class SqliteJournalReader(JournalReader):
             rows = await cursor.fetchall()
         return [_to_entry(row) for row in rows]
 
+    async def _one_task(self, sql: str, parameters: dict) -> TaskView | None:
+        async with self._db.execute(sql, parameters) as cursor:
+            row = await cursor.fetchone()
+        return _to_task(row) if row is not None else None
+
 
 def _to_entry(row: aiosqlite.Row | tuple) -> EntryView:
     (
@@ -192,6 +238,8 @@ def _to_entry(row: aiosqlite.Row | tuple) -> EntryView:
         utc_offset_minutes,
         xp,
         bonuses,
+        task_id,
+        task_title,
     ) = row
     return EntryView(
         entry_id=entry_id,
@@ -205,6 +253,22 @@ def _to_entry(row: aiosqlite.Row | tuple) -> EntryView:
         utc_offset_minutes=utc_offset_minutes,
         xp=xp,
         bonuses=tuple(Bonus(code) for code in (bonuses or "").split(",") if code in _KNOWN_BONUSES),
+        task_id=task_id,
+        task_title=task_title,
+    )
+
+
+def _to_task(row: aiosqlite.Row | tuple) -> TaskView:
+    task_id, title, started_at, ended_at, moments, breaks, drifts, next_step = row
+    return TaskView(
+        task_id=task_id,
+        title=title,
+        started_at=_utc(started_at),
+        ended_at=_utc(ended_at) if ended_at is not None else None,
+        moments=moments,
+        breaks=breaks,
+        drifts=drifts,
+        next_step=next_step,
     )
 
 

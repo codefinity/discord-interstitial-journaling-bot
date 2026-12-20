@@ -31,6 +31,9 @@ from tests.fakes import (
     put_entry,
 )
 
+# Moments, breaks and drifts are logged in a running task.
+pytestmark = pytest.mark.usefixtures("on_task")
+
 
 def settings(use_cases, user_id=MEMBER_ID):
     return asyncio.run(use_cases.get_settings.execute(GetSettingsRequest(user_id=user_id)))

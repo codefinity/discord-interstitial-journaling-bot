@@ -10,7 +10,7 @@ it is on (edit) or answers with a new one (new).
 
 import io
 import re
-from datetime import date
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Any, Self
 
@@ -30,6 +30,7 @@ from bot.adapters.driving.discord.ui.messages import (
     reply,
     report_failure,
 )
+from bot.core.domain.entry import EntryKind
 from bot.core.domain.errors import DomainError
 from bot.core.domain.nudges import NUDGE_INTERVALS
 from bot.core.domain.timezones import TIMEZONE_MAX_LENGTH
@@ -39,6 +40,7 @@ from bot.core.ports.driving.commands.settings import (
     SetTimezoneRequest,
     SnoozeNudgesRequest,
 )
+from bot.core.ports.driving.queries.journaling import EntryView
 from bot.core.ports.driving.queries.review import ExportJournalRequest, JournalExport
 from bot.core.ports.driving.queries.settings import GetSettingsRequest, SettingsView
 
@@ -379,24 +381,50 @@ async def send_export(interaction: discord.Interaction) -> None:
 
 
 def export_markdown(export: JournalExport, today: date) -> str:
-    """The journal as Markdown: one section per day, one bullet per entry, at the member's clock time."""
+    """The journal as Markdown: one section per day, one bullet per entry, at the member's clock time.
+
+    A task's start is a bullet with its name; what was logged in it, and its
+    end, are nested below. A task carried over from an earlier day gets its
+    name again as a bullet.
+    """
     lines = [
         "# My interstitial journal",
         "",
         f"Exported {today.isoformat()}. Timezone: {export.timezone or 'UTC (not set)'}.",
     ]
     current_day = None
+    shown_task: int | None = None  # the task whose name is the bullet above
+    started: dict[int, datetime] = {}
     for entry in export.entries:
         if entry.local_day != current_day:
             current_day = entry.local_day
+            shown_task = None
             lines += ["", f"## {theme.long_date(current_day)}, {current_day.year}", ""]
+        if entry.kind is EntryKind.START and entry.task_id is not None:
+            started[entry.task_id] = entry.logged_at
+        elif entry.task_id is not None and entry.task_id != shown_task:
+            lines.append(f"- {theme.START_EMOJI} **{entry.task_title}** (started earlier)")
+        nested = entry.task_id is not None and entry.kind is not EntryKind.START
+        shown_task = entry.task_id if entry.kind is not EntryKind.END else None
+
+        indent = "  " if nested else ""
         when = entry.local_logged_at
-        label = entry.text or theme.KIND_LABEL[entry.kind]
-        first, *rest = label.splitlines() or [""]
-        lines.append(f"- **{when:%H:%M}** {theme.KIND_EMOJI[entry.kind]} {first}")
-        lines += [f"  {line}" for line in rest]
+        first, *rest = export_label(entry, started).splitlines() or [""]
+        lines.append(f"{indent}- **{when:%H:%M}** {theme.KIND_EMOJI[entry.kind]} {first}")
+        lines += [f"{indent}  {line}" for line in rest]
         if entry.next_step:
-            lines.append(f"  - {theme.NEXT_EMOJI} Next: {entry.next_step}")
+            label = "First step" if entry.kind is EntryKind.START else "Next"
+            lines.append(f"{indent}  - {theme.NEXT_EMOJI} {label}: {entry.next_step}")
         if entry.mood is not None:
-            lines.append(f"  - {theme.MOOD_EMOJI[entry.mood]} Feeling {theme.MOOD_LABEL[entry.mood]}")
+            lines.append(f"{indent}  - {theme.MOOD_EMOJI[entry.mood]} Feeling {theme.MOOD_LABEL[entry.mood]}")
     return "\n".join(lines) + "\n"
+
+
+def export_label(entry: EntryView, started: dict[int, datetime]) -> str:
+    if entry.kind is EntryKind.START and entry.task_title:
+        return f"Started: **{entry.task_title}**"
+    if entry.kind is EntryKind.END:
+        start = started.get(entry.task_id) if entry.task_id is not None else None
+        took = f" ({theme.duration(entry.logged_at - start)})" if start is not None else ""
+        return f"Done{took}" + (f": {entry.text}" if entry.text else "")
+    return entry.text or theme.KIND_LABEL[entry.kind]

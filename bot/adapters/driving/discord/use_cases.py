@@ -14,6 +14,7 @@ from bot.core.ports.driving.commands.settings import (
     SetTimezoneUseCase,
     SnoozeNudgesUseCase,
 )
+from bot.core.ports.driving.commands.tasks import EndTaskUseCase, StartTaskUseCase
 from bot.core.ports.driving.queries.journaling import (
     GetDayUseCase,
     GetEntryReceiptUseCase,
@@ -28,6 +29,8 @@ from bot.core.ports.driving.queries.settings import GetSettingsUseCase, ListDueN
 class DiscordUseCases:
     # --- Commands ---
     log_entry: LogEntryUseCase  # the log forms, Break, I drifted, /log, /break, /drift, /wrap, reflections
+    start_task: StartTaskUseCase  # the start form, /start
+    end_task: EndTaskUseCase  # the end form, /end
     delete_entry: DeleteEntryUseCase  # the receipt's Undo
     set_timezone: SetTimezoneUseCase  # the timezone form
     set_nudges: SetNudgesUseCase  # the nudge form

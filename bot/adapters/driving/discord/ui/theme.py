@@ -23,13 +23,20 @@ KIND_COLOUR = {
     EntryKind.DRIFT: discord.Colour(0xFFB020),
     EntryKind.WRAP: discord.Colour(0x3D5AFE),
     EntryKind.REFLECT: discord.Colour(0xFF6B9D),
+    EntryKind.START: discord.Colour(0x4F8CFF),
+    EntryKind.END: discord.Colour(0x3BA55D),
 }
+START_EMOJI = "\N{BLACK RIGHT-POINTING TRIANGLE}"
+END_EMOJI = "\N{BLACK SQUARE FOR STOP}"  # the End task button
+DONE_EMOJI = "\N{WHITE HEAVY CHECK MARK}"  # a task that ended
 KIND_EMOJI = {
     EntryKind.NOTE: "\N{MEMO}",
     EntryKind.BREAK: "\N{HOT BEVERAGE}",
     EntryKind.DRIFT: "\N{CYCLONE}",
     EntryKind.WRAP: "\N{CRESCENT MOON}",
     EntryKind.REFLECT: "\N{MIRROR}",
+    EntryKind.START: START_EMOJI,
+    EntryKind.END: DONE_EMOJI,
 }
 KIND_LABEL = {  # what a timeline line says when the entry has no text
     EntryKind.NOTE: "Moment",
@@ -37,6 +44,8 @@ KIND_LABEL = {  # what a timeline line says when the entry has no text
     EntryKind.DRIFT: "Drifted, and noticed",
     EntryKind.WRAP: "Wrapped up the day",
     EntryKind.REFLECT: "Weekly reflection",
+    EntryKind.START: "Started a task",
+    EntryKind.END: "Ended a task",
 }
 MOOD_EMOJI = {
     Mood.DRAINED: "\N{WEARY FACE}",
@@ -91,6 +100,18 @@ ENCOURAGEMENTS = {
         "Looking back is how you move forward. \N{MIRROR}",
         "Patterns spotted = superpowers unlocked. \N{SUPERHERO}",
         "A week of breadcrumbs, a minute of wisdom. \N{CHART WITH UPWARDS TREND}",
+    ),
+    EntryKind.START: (
+        "Starting is the hardest part, and you just did it. \N{SEEDLING}",
+        "Named it, started it. That's momentum. \N{DIRECT HIT}",
+        "One task, one tiny step. You've got this. \N{PURPLE HEART}",
+        "Off you go! I'll be here between tasks. \N{ROCKET}",
+    ),
+    EntryKind.END: (
+        "Done is a gift to future you. \N{WRAPPED PRESENT}",
+        "Loop closed. Your brain can let that one go. \N{BRAIN}",
+        "Finished! Take a breath before the next one. \N{WIND BLOWING FACE}",
+        "Another one in the books. \N{BOOKS}",
     ),
 }
 
@@ -148,6 +169,11 @@ def day_label(day: date, today: date) -> str:
 
 def long_date(day: date) -> str:
     return f"{day:%A}, {day:%B} {day.day}"
+
+
+def plural(count: int, word: str, words: str | None = None) -> str:
+    """ "1 moment", "3 moments"; words for an irregular plural."""
+    return f"{count} {word if count == 1 else words or word + 's'}"
 
 
 def snippet(text: str, limit: int) -> str:

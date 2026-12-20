@@ -20,9 +20,10 @@ from dotenv import dotenv_values
 
 from bot.adapters.driven.discord.chat_platform import DiscordChatPlatform
 from bot.adapters.driven.sqlalchemy.achievement_repository import SqlAlchemyAchievementRepository
-from bot.adapters.driven.sqlalchemy.database import Database
+from bot.adapters.driven.sqlalchemy.database import Database, OutdatedDatabase
 from bot.adapters.driven.sqlalchemy.entry_repository import SqlAlchemyEntryRepository
 from bot.adapters.driven.sqlalchemy.profile_repository import SqlAlchemyProfileRepository
+from bot.adapters.driven.sqlalchemy.task_repository import SqlAlchemyTaskRepository
 from bot.adapters.driven.sqlite.journal_reader import SqliteJournalReader
 from bot.adapters.driven.system.clock import SystemClock
 from bot.adapters.driving.discord.client import JournalClient
@@ -33,13 +34,16 @@ from bot.core.ports.driven.clock import Clock
 from bot.core.ports.driven.entry_repository import EntryRepository
 from bot.core.ports.driven.journal_reader import JournalReader
 from bot.core.ports.driven.profile_repository import ProfileRepository
+from bot.core.ports.driven.task_repository import TaskRepository
 from bot.core.use_cases.commands.delete_entry import DeleteEntry
+from bot.core.use_cases.commands.end_task import EndTask
 from bot.core.use_cases.commands.erase_journal import EraseJournal
 from bot.core.use_cases.commands.log_entry import LogEntry
 from bot.core.use_cases.commands.record_nudge_sent import RecordNudgeSent
 from bot.core.use_cases.commands.set_nudges import SetNudges
 from bot.core.use_cases.commands.set_timezone import SetTimezone
 from bot.core.use_cases.commands.snooze_nudges import SnoozeNudges
+from bot.core.use_cases.commands.start_task import StartTask
 from bot.core.use_cases.queries.export_journal import ExportJournal
 from bot.core.use_cases.queries.get_day import GetDay
 from bot.core.use_cases.queries.get_entry import GetEntry
@@ -156,21 +160,26 @@ def build_use_cases(
     entries: EntryRepository,
     profiles: ProfileRepository,
     achievements: AchievementRepository,
+    tasks: TaskRepository,
     reader: JournalReader,
     clock: Clock,
     journal_channel_ids: frozenset[int],
 ) -> DiscordUseCases:
     """Wire the use cases to the driven adapters: commands to the write side, queries to the read side."""
+    writers = dict(
+        platform=platform,
+        entries=entries,
+        profiles=profiles,
+        achievements=achievements,
+        tasks=tasks,
+        clock=clock,
+        journal_channel_ids=journal_channel_ids,
+    )
     return DiscordUseCases(
-        log_entry=LogEntry(
-            platform=platform,
-            entries=entries,
-            profiles=profiles,
-            achievements=achievements,
-            clock=clock,
-            journal_channel_ids=journal_channel_ids,
-        ),
-        delete_entry=DeleteEntry(entries=entries),
+        log_entry=LogEntry(**writers),
+        start_task=StartTask(**writers),
+        end_task=EndTask(**writers),
+        delete_entry=DeleteEntry(entries=entries, tasks=tasks),
         set_timezone=SetTimezone(profiles=profiles),
         set_nudges=SetNudges(
             platform=platform, profiles=profiles, clock=clock, journal_channel_ids=journal_channel_ids
@@ -206,6 +215,7 @@ async def run(settings: Settings) -> None:
             entries=SqlAlchemyEntryRepository(database.sessions),
             profiles=SqlAlchemyProfileRepository(database.sessions),
             achievements=SqlAlchemyAchievementRepository(database.sessions),
+            tasks=SqlAlchemyTaskRepository(database.sessions),
             reader=reader,
             clock=SystemClock(),
             journal_channel_ids=settings.journal_channel_ids,
@@ -229,6 +239,8 @@ def main(argv: list[str] | None = None) -> None:
         asyncio.run(run(settings))
     except KeyboardInterrupt:
         pass
+    except OutdatedDatabase as error:
+        raise SystemExit(str(error)) from None
     except discord.LoginFailure:
         raise SystemExit(
             "Discord refused the token in DISCORD_TOKEN. Copy a new one from the Bot page of the Discord "

@@ -2,7 +2,15 @@ import pytest
 
 from bot.adapters.driving.discord.use_cases import DiscordUseCases
 from main import build_use_cases
-from tests.fakes import JOURNAL_CHANNEL_IDS, FakeChatPlatform, FakeClock, FakeStore
+from tests.fakes import (
+    JOURNAL_CHANNEL_IDS,
+    MEMBER_ID,
+    OTHER_MEMBER_ID,
+    FakeChatPlatform,
+    FakeClock,
+    FakeStore,
+    put_task,
+)
 
 
 @pytest.fixture
@@ -28,7 +36,17 @@ def use_cases(platform, store, clock) -> DiscordUseCases:
         entries=store,
         profiles=store,
         achievements=store,
+        tasks=store,
         reader=store,
         clock=clock,
         journal_channel_ids=JOURNAL_CHANNEL_IDS,
     )
+
+
+@pytest.fixture
+def on_task(store) -> dict[int, int]:
+    """MEMBER and OTHER_MEMBER each have a task running (without a start entry), so they can log moments.
+
+    Returns each member's task ID.
+    """
+    return {user_id: put_task(store, user_id=user_id) for user_id in (MEMBER_ID, OTHER_MEMBER_ID)}
